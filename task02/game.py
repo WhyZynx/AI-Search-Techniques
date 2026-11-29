@@ -160,42 +160,44 @@ class GameState:
             tank.row = new_row
             tank.col = new_col
             
-    def _move_bullets(self):
-        remaining = []
-        for bullet in self.bullets:
-            hit = False
-            for _ in range(3):                    
-                bullet.row += bullet.direction.drow
-                bullet.col += bullet.direction.dcol
-                if self._bullet_hit(bullet.row, bullet.col):
-                    hit = True
-                    break                           
-            if not hit:
-                remaining.append(bullet)            
-        self.bullets = remaining
-
-    def _bullet_hit(self, row, col):
+    def _bullet_target(self, row, col):
         if not self.in_bounds(row, col):
-            return True                            
-
+            return "out"
         if (row, col) in self.walls:
-            wall = self.walls[(row, col)]
-            wall.hp -= 1
-            if wall.hp <= 0:
-                del self.walls[(row, col)]         
-            return True
-
+            return ("wall", (row, col))
         tank = self.tank_at(row, col)
         if tank is not None:
-            tank.hp -= 1
-            return True
-
+            return ("tank", tank.owner)
         base = self.base_at(row, col)
         if base is not None:
-            base.hp -= 1
-            return True
+            return ("base", base.owner)
+        return None
 
-        return False
+    def _move_bullets(self):
+        remaining, damage = [], {}
+        for bullet in self.bullets:
+            hit = False
+            for _ in range(3):
+                bullet.row += bullet.direction.drow
+                bullet.col += bullet.direction.dcol
+                target = self._bullet_target(bullet.row, bullet.col)
+                if target is not None:
+                    if target != "out":
+                        damage[target] = damage.get(target, 0) + 1
+                    hit = True
+                    break
+            if not hit:
+                remaining.append(bullet)
+        self.bullets = remaining
+        for (kind, key), dmg in damage.items():
+            if kind == "wall":
+                self.walls[key].hp -= dmg
+                if self.walls[key].hp <= 0:
+                    del self.walls[key]
+            elif kind == "tank":
+                self.tanks[key].hp -= dmg
+            else:
+                self.bases[key].hp -= dmg
     
     def _is_defeated(self, player):
         return (not self.tanks[player].is_alive()

@@ -43,6 +43,8 @@ class MinimaxAgent(Agent):
 
     def _minimax(self, state, depth, me):
         self.nodes_expanded += 1
+        if self.deadline is not None and time.perf_counter() > self.deadline:
+            raise SearchTimeout
         if state.is_terminal():
             return self.terminal_value(state, me, depth) 
         if depth == 0:
@@ -76,6 +78,8 @@ class AlphaBetaAgent(MinimaxAgent):
 
     def _alphabeta(self, state, depth, alpha, beta, me):
         self.nodes_expanded += 1
+        if self.deadline is not None and time.perf_counter() > self.deadline:
+            raise SearchTimeout
         if state.is_terminal():
             return self.terminal_value(state, me, depth)
         if depth == 0:
@@ -164,6 +168,32 @@ class HeuristicMinimaxAgent(HeuristicMixin, MinimaxAgent):
 class HeuristicAlphaBetaAgent(HeuristicMixin, AlphaBetaAgent):
     def __init__(self, depth=3):
         super().__init__(depth, name="Heuristic Alpha-Beta")
+        
+import importlib.util
+import inspect
+
+AGENT_REGISTRY = {}
+
+
+def register_agent(name, cls):
+    if not callable(getattr(cls, "choose_action", None)):
+        raise TypeError(f"{cls.__name__} must define choose_action(state)")
+    AGENT_REGISTRY[name] = cls
+
+
+def load_external_agents(path):
+    spec = importlib.util.spec_from_file_location("ext_agent_module", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for name, cls in inspect.getmembers(module, inspect.isclass):
+        if cls.__module__ == module.__name__ and callable(getattr(cls, "choose_action", None)):
+            register_agent(name, cls)
+
+
+for _n, _c in [("Minimax", MinimaxAgent), ("Alpha-Beta", AlphaBetaAgent),
+               ("Heuristic Minimax", HeuristicMinimaxAgent),
+               ("Heuristic Alpha-Beta", HeuristicAlphaBetaAgent)]:
+    register_agent(_n, _c)
 
 
 if __name__ == "__main__":
@@ -184,3 +214,23 @@ if __name__ == "__main__":
         action = agent.choose_action(create_default_state())
         elapsed = time.perf_counter() - start
         print(d, action, agent.nodes_expanded, round(elapsed, 4))
+        
+class SearchTimeout(Exception):
+    pass
+
+    def iterative_deepening(self, state, budget, max_depth=20):
+        self.deadline = time.perf_counter() + budget
+        self.total_nodes, self.completed_depth = 0, 0
+        original_depth = self.depth
+        best_action = state.get_legal_actions()[0]   # dự phòng nếu hết giờ ở depth 1
+        try:
+            for d in range(1, max_depth + 1):
+                self.depth = d
+                best_action = self.choose_action(state)
+                self.total_nodes += self.nodes_expanded
+                self.completed_depth = d
+        except SearchTimeout:
+            self.total_nodes += self.nodes_expanded
+        finally:
+            self.depth, self.deadline = original_depth, None
+        return best_action
