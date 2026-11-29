@@ -4,17 +4,15 @@ from game import Action, create_default_state, Wall
 
 
 class Agent:
-    # Lớp cha chung cho mọi thuật toán điều khiển tank
     def __init__(self, name, depth):
         self.name = name
-        self.depth = depth              # số ply tối đa được tìm kiếm
-        self.nodes_expanded = 0         # đếm số trạng thái đã duyệt (để so sánh)
+        self.depth = depth              
+        self.nodes_expanded = 0         
 
     def choose_action(self, state):
         raise NotImplementedError
     
     def terminal_value(self, state, me, depth):
-        # Thắng sớm tốt hơn thắng muộn, thua muộn tốt hơn thua sớm
         u = state.utility(me)
         if u > 0:
             return u + depth
@@ -28,8 +26,6 @@ class MinimaxAgent(Agent):
         super().__init__(name, depth)
 
     def evaluate(self, state, player):
-        # Giá trị của trạng thái chưa kết thúc khi hết độ sâu.
-        # Minimax thuần chưa có heuristic nên trả về 0.
         return 0
 
     def choose_action(self, state):
@@ -57,8 +53,8 @@ class MinimaxAgent(Agent):
             values.append(self._minimax(state.apply_action(action), depth - 1, me))
 
         if state.current_player == me:
-            return max(values)          # lượt của mình: chọn nước tốt nhất cho mình
-        return min(values)              # lượt địch: địch chọn nước tệ nhất cho mình
+            return max(values)          
+        return min(values)              
     
 class AlphaBetaAgent(MinimaxAgent):
     def __init__(self, depth=3, name="Alpha-Beta"):
@@ -85,23 +81,23 @@ class AlphaBetaAgent(MinimaxAgent):
         if depth == 0:
             return self.evaluate(state, me)
 
-        if state.current_player == me:              # MAX
+        if state.current_player == me:              
             value = float("-inf")
             for action in state.get_legal_actions():
                 value = max(value, self._alphabeta(
                     state.apply_action(action), depth - 1, alpha, beta, me))
                 alpha = max(alpha, value)
                 if alpha >= beta:
-                    break                           # cắt tỉa beta
+                    break                           
             return value
-        else:                                       # MIN
+        else:                                       
             value = float("inf")
             for action in state.get_legal_actions():
                 value = min(value, self._alphabeta(
                     state.apply_action(action), depth - 1, alpha, beta, me))
                 beta = min(beta, value)
                 if alpha >= beta:
-                    break                           # cắt tỉa alpha
+                    break                           
             return value
 
 
@@ -113,8 +109,6 @@ W_APPROACH = 1
 
 
 def first_hit(state, row, col, direction, max_steps):
-    # Đi từ ô kế bên theo hướng direction, trả về thực thể đầu tiên gặp
-    # (Wall / Tank / Base) trong max_steps ô, hoặc None.
     for _ in range(max_steps):
         row += direction.drow
         col += direction.dcol
@@ -132,7 +126,6 @@ def first_hit(state, row, col, direction, max_steps):
 
 
 class HeuristicMixin:
-    # Chỉ ghi đè evaluate(); trộn vào Minimax hoặc Alpha-Beta
     def evaluate(self, state, me):
         return self._side_score(state, me) - self._side_score(state, 1 - me)
 
@@ -142,7 +135,6 @@ class HeuristicMixin:
 
         score = W_TANK_HP * tank.hp + W_BASE_HP * base.hp
 
-        # đang ngắm trúng địch (theo hướng nòng súng)
         target = first_hit(state, tank.row, tank.col, tank.direction,
                            max(state.width, state.height))
         if target is enemy_tank:
@@ -150,7 +142,6 @@ class HeuristicMixin:
         elif target is enemy_base:
             score += W_AIM_BASE
 
-        # đạn của mình đang bay sắp trúng địch
         for bl in state.bullets:
             if bl.owner == p:
                 target = first_hit(state, bl.row, bl.col, bl.direction, 3)
@@ -176,8 +167,6 @@ class HeuristicAlphaBetaAgent(HeuristicMixin, AlphaBetaAgent):
 
 
 if __name__ == "__main__":
-    # Test 1: thế cờ ép thắng. Tank 1 (còn 1 HP) bị kẹt giữa 2 tường
-    # và tank 0, nên không thể tránh đạn.
     s = create_default_state()
     s.tanks[1].row = 5
     s.tanks[1].col = 4
@@ -189,7 +178,6 @@ if __name__ == "__main__":
     print(agent.choose_action(s))
     print(agent.nodes_expanded)
 
-    # Test 2: số trạng thái và thời gian khi tăng độ sâu
     for d in range(1, 5):
         agent = MinimaxAgent(depth=d)
         start = time.perf_counter()

@@ -5,12 +5,15 @@ from game import create_default_state
 from agents import (Agent, MinimaxAgent, AlphaBetaAgent,
                     HeuristicMinimaxAgent, HeuristicAlphaBetaAgent)
 
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 CONFIGS = [MinimaxAgent, AlphaBetaAgent,
            HeuristicMinimaxAgent, HeuristicAlphaBetaAgent]
 
 
 def make_scenarios(n=10, seed=0):
-    # Cùng một bộ thế cờ cho mọi thuật toán: chơi ngẫu nhiên vài nước từ thế mặc định
     rng = random.Random(seed)
     scenarios = [create_default_state()]
     while len(scenarios) < n:
@@ -49,7 +52,6 @@ def benchmark(depths=(1, 2, 3, 4), n_scenarios=10):
 
 
 def play_match(agent0, agent1, max_cycles=60):
-    # Trả về (winner, số cycle). winner = None nếu hòa / hết cycle
     state = create_default_state()
     agents = [agent0, agent1]
     for cycle in range(1, max_cycles + 1):
@@ -109,7 +111,6 @@ def vs_random(depth=4, games=10):
 
 
 def depth_in_budget(budget=0.05, n_scenarios=10, max_depth=8):
-    # Độ sâu tối đa hoàn thành trong `budget` giây cho mỗi nước đi
     scenarios = make_scenarios(n_scenarios)
     print(f"Độ sâu đạt được trong {budget}s/nước:")
     for cls in CONFIGS:
