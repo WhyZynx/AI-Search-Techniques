@@ -3,12 +3,13 @@ from pathlib import Path
 import pygame
 
 from game import Action, Direction, create_default_state
-from agents import (
-    MinimaxAgent,
-    AlphaBetaAgent,
-    HeuristicMinimaxAgent,
-    HeuristicAlphaBetaAgent,
-)
+import sys
+from pathlib import Path
+
+import pygame
+
+from game import Action, Direction, create_default_state
+from agents import AGENT_REGISTRY, load_external_agents
 
 
 pygame.init()
@@ -70,30 +71,107 @@ tank_sprites = {
     },
 }
 
-agent_classes = [
-    MinimaxAgent,
-    AlphaBetaAgent,
-    HeuristicMinimaxAgent,
-    HeuristicAlphaBetaAgent,
-]
-agent_names = [
-    "Minimax",
-    "Alpha-Beta",
-    "Heuristic Minimax",
-    "Heuristic Alpha-Beta",
-]
-selected_agents = [3, 3]
 
-state = create_default_state()
-search_depth = 4
-step_delay = 700
-max_actions = 160
-auto_play = False
-turn_count = 0
-last_action = "No moves yet"
-last_step_time = 0
-bullet_animation_started = 0
 BULLET_CELL_MS = 90
+
+BULLET_CELL_MS = 90
+
+
+class AgentManager:
+    def __init__(self, default="Heuristic Alpha-Beta"):
+        self.names = list(AGENT_REGISTRY)
+        start = self.names.index(default) if default in self.names else 0
+        self.selected = [start, start]
+
+    def refresh(self):
+        current = [self.name(0), self.name(1)]
+        self.names = list(AGENT_REGISTRY)
+        self.selected = [self.names.index(n) if n in self.names else 0 for n in current]
+
+    def name(self, player):
+        return self.names[self.selected[player]]
+
+    def cycle(self, player):
+        self.selected[player] = (self.selected[player] + 1) % len(self.names)
+
+    def load_file(self, path):
+        load_external_agents(path)
+        self.refresh()
+
+    def create(self, player, depth):
+        cls = AGENT_REGISTRY[self.name(player)]
+        try:
+            return cls(depth=depth)
+        except TypeError:          # thuật toán ngoài không nhận tham số depth
+            return cls()
+
+
+class AnimationManager:
+    def __init__(self):
+        self.started = 0
+
+    def start(self):
+        self.started = pygame.time.get_ticks()
+
+    def elapsed(self):
+        return pygame.time.get_ticks() - self.started
+
+    def reset(self):
+        self.started = 0
+        # nếu sau này thêm impact_effects / bullet_animation_events thì xóa ở đây
+
+
+class GameController:
+    def __init__(self, agents, animations):
+        self.agents = agents
+        self.animations = animations
+        self.search_depth = 4
+        self.step_delay = 700
+        self.max_actions = 160
+        self.reset()
+
+    def reset(self):
+        self.state = create_default_state()
+        self.auto_play = False
+        self.turn_count = 0
+        self.last_action = "No moves yet"
+        self.last_step_time = 0
+        self.animations.reset()
+
+    def finished(self):
+        return self.state.is_terminal() or self.turn_count >= self.max_actions
+
+    def step(self):
+        if self.finished():
+            return
+        player = self.state.current_player
+        agent = self.agents.create(player, self.search_depth)
+        action = agent.choose_action(self.state)
+        if action not in self.state.get_legal_actions():
+            self.last_action = f"Player {player} · invalid action from {self.agents.name(player)}"
+            self.auto_play = False
+            return
+        self.state = self.state.apply_action(action)
+        self.animations.start()
+        self.last_action = f"Player {player} · {action.name.replace('_', ' ').title()}"
+        self.turn_count += 1
+
+    def update(self):
+        if not self.auto_play:
+            return
+        if self.finished():
+            self.auto_play = False
+        elif pygame.time.get_ticks() - self.last_step_time >= self.step_delay:
+            self.step()
+            self.last_step_time = pygame.time.get_ticks()
+
+
+agents = AgentManager()
+anim = AnimationManager()
+game = GameController(agents, anim)
+
+for path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
+    agents.load_file(path)
 
 board_card = pygame.Rect(24, 102, 520, 566)
 panel_card = pygame.Rect(560, 102, 536, 566)
