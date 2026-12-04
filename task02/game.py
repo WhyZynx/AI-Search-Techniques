@@ -3,6 +3,7 @@ from enum import Enum
 
 WIN_SCORE = 1000
 
+
 class Action(Enum):
     MOVE_UP = 0
     MOVE_DOWN = 1
@@ -28,7 +29,6 @@ class Direction(Enum):
         return self.value[1]
 
 
-# Hành động di chuyển -> hướng tương ứng
 MOVE_TO_DIRECTION = {
     Action.MOVE_UP: Direction.UP,
     Action.MOVE_DOWN: Direction.DOWN,
@@ -36,22 +36,24 @@ MOVE_TO_DIRECTION = {
     Action.MOVE_RIGHT: Direction.RIGHT,
 }
 
+
 @dataclass
 class Tank:
     row: int
     col: int
     direction: Direction
-    owner: int          # 0 hoặc 1: tank này của người chơi nào
-    hp: int = 6         # theo bảng trong đề
+    owner: int          # 0 hoặc 1
+    hp: int = 6
 
     def is_alive(self):
         return self.hp > 0
-    
+
+
 @dataclass
 class Wall:
     row: int
     col: int
-    hp: int = 3         # theo bảng trong đề
+    hp: int = 3
 
 
 @dataclass
@@ -59,7 +61,7 @@ class Base:
     row: int
     col: int
     owner: int
-    hp: int = 9         # theo bảng trong đề
+    hp: int = 9
 
     def is_alive(self):
         return self.hp > 0
@@ -83,7 +85,7 @@ class GameState:
         self.walls = walls              # dict {(row, col): Wall}
         self.bullets = bullets if bullets is not None else []
         self.current_player = current_player   # ai đang đến lượt (0 hoặc 1)
-        self.last_bullet_paths = []
+        self.last_bullet_paths = []     # dữ liệu hiệu ứng đạn bay cho UI
 
     def copy(self):
         return GameState(
@@ -129,11 +131,12 @@ class GameState:
             if t.is_alive():
                 grid[t.row][t.col] = f"T{t.owner}"
         for bl in self.bullets:
-            grid[bl.row][bl.col] = "**"
+            if self.in_bounds(bl.row, bl.col):
+                grid[bl.row][bl.col] = "**"
         return "\n".join(" ".join(row) for row in grid)
 
     def get_legal_actions(self):
-        # FIRE đứng đầu để sau này Alpha-Beta xét nhánh tốt trước
+        # FIRE đứng đầu để Alpha-Beta xét nhánh tốt trước
         return [Action.FIRE, Action.MOVE_UP, Action.MOVE_DOWN,
                 Action.MOVE_LEFT, Action.MOVE_RIGHT, Action.STAY]
 
@@ -159,7 +162,6 @@ class GameState:
                 Bullet(tank.row, tank.col, tank.direction, tank.owner))
             return
 
-        # Còn lại là 4 hành động di chuyển
         direction = MOVE_TO_DIRECTION[action]
         tank.direction = direction          # luôn quay theo hướng muốn đi
         new_row = tank.row + direction.drow
@@ -167,19 +169,39 @@ class GameState:
         if not self.is_blocked(new_row, new_col):
             tank.row = new_row
             tank.col = new_col
-            
-    
+
+    def _bullet_target(self, row, col):
+        """Xác định đối tượng mà viên đạn va chạm."""
+        if not self.in_bounds(row, col):
+            return "out"
+
+        if (row, col) in self.walls:
+            return ("wall", (row, col))
+
+        tank = self.tank_at(row, col)
+        if tank is not None:
+            return ("tank", tank.owner)
+
+        base = self.base_at(row, col)
+        if base is not None:
+            return ("base", base.owner)
+
+        return None
+
     def _move_bullets(self):
+        """Di chuyển đạn và xử lý sát thương sau khi tất cả đạn di chuyển."""
+
         remaining = []
+        damage = {}
         paths = []
 
         for bullet in self.bullets:
+            start = (bullet.row, bullet.col)
+            path = []
             hit = False
             impact = None
 
-            start = (bullet.row, bullet.col)
-            path = []
-
+            # Mỗi viên đạn di chuyển tối đa 3 ô trong một cycle
             for _ in range(3):
                 bullet.row += bullet.direction.drow
                 bullet.col += bullet.direction.dcol
@@ -187,73 +209,62 @@ class GameState:
                 current = (bullet.row, bullet.col)
                 path.append(current)
 
-                if not self.in_bounds(bullet.row, bullet.col):
-                    hit_type = "boundary"
+                target = self._bullet_target(
+                    bullet.row, bullet.col
+                )
 
-                elif (bullet.row, bullet.col) in self.walls:
-                    hit_type = "wall"
-
-                elif self.tank_at(bullet.row, bullet.col) is not None:
-                    hit_type = "tank"
-
-                elif self.base_at(bullet.row, bullet.col) is not None:
-                    hit_type = "base"
-
-                else:
-                    hit_type = None
-
-                if self._bullet_hit(bullet.row, bullet.col):
+                if target is not None:
                     hit = True
 
-                    impact = {
-                        "row": bullet.row,
-                        "col": bullet.col,
-                        "type": hit_type
-                    }
+                    if target != "out":
+                        damage[target] = damage.get(target, 0) + 1
+
+                        impact = {
+                            "row": bullet.row,
+                            "col": bullet.col,
+                            "type": target[0]
+                        }
+                    else:
+                        impact = {
+                            "row": bullet.row,
+                            "col": bullet.col,
+                            "type": "boundary"
+                        }
 
                     break
 
             if not hit:
                 remaining.append(bullet)
 
+            # Lưu dữ liệu để tank_ui.py hiển thị hoạt ảnh
             paths.append({
-                "owner": bullet.owner,
-                "direction": bullet.direction,
                 "start": start,
                 "path": path,
+                "owner": bullet.owner,
+                "direction": bullet.direction,
                 "survived": not hit,
                 "hit": hit,
                 "impact": impact
             })
 
+        # Xử lý sát thương sau khi tất cả viên đạn đã di chuyển
+        for (kind, key), dmg in damage.items():
+
+            if kind == "wall":
+                self.walls[key].hp -= dmg
+
+                if self.walls[key].hp <= 0:
+                    del self.walls[key]
+
+            elif kind == "tank":
+                self.tanks[key].hp -= dmg
+
+            elif kind == "base":
+                self.bases[key].hp -= dmg
+
         self.bullets = remaining
         self.last_bullet_paths = paths
-
-
-    def _bullet_hit(self, row, col):
-        # Trả về True nếu đạn bị chặn tại ô (row, col) (và xử lý sát thương)
-        if not self.in_bounds(row, col):
-            return True                             # bay ra ngoài bản đồ: biến mất
-
-        if (row, col) in self.walls:
-            wall = self.walls[(row, col)]
-            wall.hp -= 1
-            if wall.hp <= 0:
-                del self.walls[(row, col)]          # tường hết máu thì biến mất
-            return True
-
-        tank = self.tank_at(row, col)
-        if tank is not None:
-            tank.hp -= 1
-            return True
-
-        base = self.base_at(row, col)
-        if base is not None:
-            base.hp -= 1
-            return True
-
-        return False
-    
+        
     def _is_defeated(self, player):
         # Người chơi thua nếu tank HOẶC base của mình bị phá
         return (not self.tanks[player].is_alive()
@@ -263,7 +274,7 @@ class GameState:
         return self._is_defeated(0) or self._is_defeated(1)
 
     def winner(self):
-        # Trả về 0 hoặc 1 nếu có người thắng, None nếu chưa kết thúc hoặc hòa
+        # 0 hoặc 1 nếu có người thắng, None nếu chưa kết thúc hoặc hòa
         defeated0 = self._is_defeated(0)
         defeated1 = self._is_defeated(1)
         if defeated0 and not defeated1:
@@ -281,7 +292,7 @@ class GameState:
 
 
 def create_default_state():
-    # Bản đồ 9x9 để test. Người chơi 0 ở dưới, người chơi 1 ở trên.
+    # Bản đồ 9x9. Người chơi 0 ở dưới, người chơi 1 ở trên.
     tanks = [
         Tank(row=6, col=4, direction=Direction.UP, owner=0),
         Tank(row=2, col=4, direction=Direction.DOWN, owner=1),

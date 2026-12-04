@@ -5,12 +5,37 @@ from game import create_default_state
 from agents import (Agent, MinimaxAgent, AlphaBetaAgent,
                     HeuristicMinimaxAgent, HeuristicAlphaBetaAgent)
 
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 CONFIGS = [MinimaxAgent, AlphaBetaAgent,
            HeuristicMinimaxAgent, HeuristicAlphaBetaAgent]
 
+import csv, os, platform, sys
+
+RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
+
+
+def init_csv(name, header):
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(os.path.join(RESULTS_DIR, name), "w", newline="", encoding="utf-8-sig") as f:
+        csv.writer(f).writerow(header)
+
+
+def append_rows(name, rows):
+    with open(os.path.join(RESULTS_DIR, name), "a", newline="", encoding="utf-8-sig") as f:
+        csv.writer(f).writerows(rows)
+
+
+def save_environment():
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(os.path.join(RESULTS_DIR, "environment.txt"), "w", encoding="utf-8") as f:
+        f.write(f"OS: {platform.platform()}\nCPU: {platform.processor()}\n"
+                f"Python: {sys.version}\n")
+
 
 def make_scenarios(n=10, seed=0):
-    # Cùng một bộ thế cờ cho mọi thuật toán: chơi ngẫu nhiên vài nước từ thế mặc định
     rng = random.Random(seed)
     scenarios = [create_default_state()]
     while len(scenarios) < n:
@@ -26,17 +51,24 @@ def make_scenarios(n=10, seed=0):
 
 def benchmark(depths=(1, 2, 3, 4), n_scenarios=10):
     scenarios = make_scenarios(n_scenarios)
+    init_csv("benchmark_results.csv",
+             ["algorithm", "depth", "scenario", "time_s", "nodes", "action"])
     print(f"{'Depth':<6}{'Config':<22}{'Avg nodes':>12}{'Avg time(s)':>14}{'Same action as Minimax':>26}")
     for depth in depths:
         base_actions = {}
         for cls in CONFIGS:
             agent = cls(depth)
-            nodes, total_time, actions = 0, 0.0, []
-            for s in scenarios:
+            nodes, total_time, actions, rows = 0, 0.0, [], []
+            for i, s in enumerate(scenarios):
                 start = time.perf_counter()
-                actions.append(agent.choose_action(s))
-                total_time += time.perf_counter() - start
+                action = agent.choose_action(s)
+                elapsed = time.perf_counter() - start
+                actions.append(action)
+                total_time += elapsed
                 nodes += agent.nodes_expanded
+                rows.append([agent.name, depth, i, f"{elapsed:.6f}",
+                             agent.nodes_expanded, action.name])
+            append_rows("benchmark_results.csv", rows)
             key = "H" if cls in (HeuristicMinimaxAgent, HeuristicAlphaBetaAgent) else "P"
             if cls in (MinimaxAgent, HeuristicMinimaxAgent):
                 base_actions[key] = actions
@@ -47,9 +79,7 @@ def benchmark(depths=(1, 2, 3, 4), n_scenarios=10):
                   f"{total_time / len(scenarios):>14.4f}{same:>26}")
         print()
 
-
 def play_match(agent0, agent1, max_cycles=60):
-    # Trả về (winner, số cycle). winner = None nếu hòa / hết cycle
     state = create_default_state()
     agents = [agent0, agent1]
     for cycle in range(1, max_cycles + 1):
@@ -108,23 +138,22 @@ def vs_random(depth=4, games=10):
         print(f"{cls(depth).name:<22} W{w} D{d} L{l}  avg cycles {cycles / (2 * games):.1f}")
 
 
-def depth_in_budget(budget=0.05, n_scenarios=10, max_depth=8):
-    # Độ sâu tối đa hoàn thành trong `budget` giây cho mỗi nước đi
+def depth_in_budget(budget=0.05, n_scenarios=10):
     scenarios = make_scenarios(n_scenarios)
-    print(f"Độ sâu đạt được trong {budget}s/nước:")
+    init_csv("depth_results.csv", ["algorithm", "scenario", "budget_s",
+             "max_depth_completed", "time_s", "nodes", "action"])
+    print(f"Depth reached within {budget}s/move:")
     for cls in CONFIGS:
-        reached = []
-        for s in scenarios:
-            best = 0
-            for depth in range(1, max_depth + 1):
-                agent = cls(depth)
-                start = time.perf_counter()
-                agent.choose_action(s)
-                if time.perf_counter() - start > budget:
-                    break
-                best = depth
-            reached.append(best)
-        print(f"{cls(1).name:<22} {sum(reached) / len(reached):.1f}")
+        agent, rows, depths = cls(1), [], []
+        for i, s in enumerate(scenarios):
+            start = time.perf_counter()
+            action = agent.iterative_deepening(s, budget)
+            elapsed = time.perf_counter() - start
+            depths.append(agent.completed_depth)
+            rows.append([agent.name, i, budget, agent.completed_depth,
+                         f"{elapsed:.6f}", agent.total_nodes, action.name])
+        append_rows("depth_results.csv", rows)
+        print(f"{agent.name:<22}{sum(depths) / len(depths):.1f}")
 
 if __name__ == "__main__":
     benchmark()

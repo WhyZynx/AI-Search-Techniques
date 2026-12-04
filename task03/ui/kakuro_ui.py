@@ -75,15 +75,17 @@ BOARD_HEIGHT = rows * CELL_SIZE
 solution = None
 trace = []
 current_step = -1
-selected_cell = (1, 1)
+selected_cell = (1, 2)
 status = "Ready to solve"
 
+show_domains = False
 
 buttons = {
     "Solve": pygame.Rect(680, 175, 150, 48),
     "Reset": pygame.Rect(845, 175, 150, 48),
     "Previous": pygame.Rect(680, 235, 150, 48),
-    "Next": pygame.Rect(845, 235, 150, 48)
+    "Next": pygame.Rect(845, 235, 150, 48),
+    "Domains": pygame.Rect(680, 290, 315, 30)
 }
 
 
@@ -211,27 +213,24 @@ def draw_board():
             elif cell == "#":
                 draw_clue(rect, {})
 
+            
             elif cell == ".":
                 values = domains.get((row, col), [])
 
+                # Display singleton domain
                 if len(values) == 1:
                     label = number_font.render(
                         str(values[0]), True, TEXT
                     )
+
                     screen.blit(
                         label,
                         label.get_rect(center=rect.center)
                     )
 
-              
-                elif len(values) > 1:
-                    mini_size = max(
-                        10, int(CELL_SIZE * 0.17)
-                    )
-
-                    mini_font = pygame.font.SysFont(
-                        "segoeui", mini_size
-                    )
+                # Display candidate values when enabled
+                elif show_domains and len(values) > 1:
+                    mini_font = tiny_font
 
                     for value in values:
                         mini_row = (value - 1) // 3
@@ -257,6 +256,40 @@ def draw_board():
                                 center=(center_x, center_y)
                             )
                         )
+
+                # # elif len(values) > 1:
+                # #     mini_size = max(
+                # #         10, int(CELL_SIZE * 0.17)
+                # #     )
+
+                # #     mini_font = pygame.font.SysFont(
+                # #         "segoeui", mini_size
+                # #     )
+
+                #     for value in values:
+                #         mini_row = (value - 1) // 3
+                #         mini_col = (value - 1) % 3
+
+                #         center_x = (
+                #             x + (mini_col + 0.5)
+                #             * CELL_SIZE / 3
+                #         )
+
+                #         center_y = (
+                #             y + (mini_row + 0.5)
+                #             * CELL_SIZE / 3
+                #         )
+
+                #         label = mini_font.render(
+                #             str(value), True, MUTED
+                #         )
+
+                #         screen.blit(
+                #             label,
+                #             label.get_rect(
+                #                 center=(center_x, center_y)
+                #             )
+                #         )
 
             # Vien o dang duoc chon
             if cell == "." and (row, col) == selected_cell:
@@ -296,7 +329,16 @@ def draw_sidebar():
     
 
     for name, rect in buttons.items():
-        draw_button(name, rect)
+        if name == "Domains":
+            label = (
+                "Domains: ON"
+                if show_domains
+                else "Domains: OFF"
+            )
+
+            draw_button(label, rect)
+        else:
+            draw_button(name, rect)
 
     total = len(trace)
     progress = current_step + 1 if total else 0
@@ -378,7 +420,11 @@ def draw_sidebar():
 def handle_click(pos):
     global solution, trace
     global current_step, selected_cell, status
-
+    global show_domains
+    if buttons["Domains"].collidepoint(pos):
+        show_domains = not show_domains
+        return
+    
     if buttons["Solve"].collidepoint(pos):
         solution, trace = solve(
             model, return_trace=True
