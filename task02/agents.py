@@ -10,7 +10,10 @@ class Agent:
             raise ValueError("depth must be a positive integer")
         self.name = name
         self.depth = depth              
-        self.nodes_expanded = 0         
+        self.nodes_expanded = 0
+        self.deadline = None          # thêm
+        self.completed_depth = 0      # thêm
+        self.total_nodes = 0          # thêm
 
     def choose_action(self, state):
         raise NotImplementedError

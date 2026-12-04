@@ -1,8 +1,3 @@
-from pathlib import Path
-
-import pygame
-
-from game import Action, Direction, create_default_state
 import sys
 from pathlib import Path
 
@@ -71,13 +66,15 @@ tank_sprites = {
     },
 }
 
-
-BULLET_CELL_MS = 90
-
 BULLET_CELL_MS = 90
 
 
+# ---------------------------------------------------------------
+# Logic classes (tách khỏi phần vẽ)
+# ---------------------------------------------------------------
 class AgentManager:
+    """Quản lý danh sách thuật toán và lựa chọn của P0, P1."""
+
     def __init__(self, default="Heuristic Alpha-Beta"):
         self.names = list(AGENT_REGISTRY)
         start = self.names.index(default) if default in self.names else 0
@@ -86,7 +83,8 @@ class AgentManager:
     def refresh(self):
         current = [self.name(0), self.name(1)]
         self.names = list(AGENT_REGISTRY)
-        self.selected = [self.names.index(n) if n in self.names else 0 for n in current]
+        self.selected = [self.names.index(n) if n in self.names else 0
+                         for n in current]
 
     def name(self, player):
         return self.names[self.selected[player]]
@@ -107,6 +105,8 @@ class AgentManager:
 
 
 class AnimationManager:
+    """Quản lý thời điểm bắt đầu hiệu ứng đạn."""
+
     def __init__(self):
         self.started = 0
 
@@ -118,10 +118,11 @@ class AnimationManager:
 
     def reset(self):
         self.started = 0
-        # nếu sau này thêm impact_effects / bullet_animation_events thì xóa ở đây
 
 
 class GameController:
+    """Quản lý trạng thái game, lượt chơi và chế độ tự chạy."""
+
     def __init__(self, agents, animations):
         self.agents = agents
         self.animations = animations
@@ -148,7 +149,8 @@ class GameController:
         agent = self.agents.create(player, self.search_depth)
         action = agent.choose_action(self.state)
         if action not in self.state.get_legal_actions():
-            self.last_action = f"Player {player} · invalid action from {self.agents.name(player)}"
+            self.last_action = (f"Player {player} · invalid action from "
+                                f"{self.agents.name(player)}")
             self.auto_play = False
             return
         self.state = self.state.apply_action(action)
@@ -170,8 +172,8 @@ agents = AgentManager()
 anim = AnimationManager()
 game = GameController(agents, anim)
 
-for path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
-    agents.load_file(path)
+for _path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
+    agents.load_file(_path)
 
 board_card = pygame.Rect(24, 102, 520, 566)
 panel_card = pygame.Rect(560, 102, 536, 566)
@@ -184,6 +186,9 @@ buttons = {
 }
 
 
+# ---------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------
 def draw_text(text, x, y, color=TEXT, used_font=font):
     image = used_font.render(str(text), True, color)
     screen.blit(image, (x, y))
@@ -228,23 +233,24 @@ def draw_hp_bar(x, y, width, hp, maximum, color):
 
 
 def draw_board():
+    state = game.state
     draw_text("BATTLEFIELD", 42, 118, TEXT, section_font)
     draw_text("9 × 9", 477, 120, MUTED, tiny)
-    for col in range(game.state.width):
+    for col in range(state.width):
         label = tiny.render(str(col), True, MUTED)
         screen.blit(label, label.get_rect(center=(BOARD_X + col * CELL + CELL // 2, BOARD_Y - 9)))
 
-    for row in range(game.state.height):
+    for row in range(state.height):
         label = tiny.render(str(row), True, MUTED)
         screen.blit(label, label.get_rect(center=(BOARD_X - 15, BOARD_Y + row * CELL + CELL // 2)))
-        for col in range(game.state.width):
+        for col in range(state.width):
             rect = cell_rect(row, col)
             if not draw_sprite("grass.png", rect):
                 color = (231, 238, 246) if (row + col) % 2 == 0 else (221, 231, 242)
                 pygame.draw.rect(screen, color, rect, border_radius=4)
             pygame.draw.rect(screen, (211, 225, 204), rect, 1, border_radius=4)
 
-    for wall in game.state.walls.values():
+    for wall in state.walls.values():
         rect = cell_rect(wall.row, wall.col).inflate(-3, -3)
         if not draw_sprite("wall.png", rect):
             pygame.draw.rect(screen, WALL_COLOR, rect, border_radius=7)
@@ -254,7 +260,7 @@ def draw_board():
         label = tiny.render(str(wall.hp), True, TEXT)
         screen.blit(label, label.get_rect(center=badge.center))
 
-    for base in game.state.bases:
+    for base in state.bases:
         if not base.is_alive():
             continue
         rect = cell_rect(base.row, base.col).inflate(-4, -4)
@@ -266,7 +272,7 @@ def draw_board():
         label = tiny.render(f"B{base.owner}", True, (255, 255, 255))
         screen.blit(label, label.get_rect(center=badge.center))
 
-    for tank in game.state.tanks:
+    for tank in state.tanks:
         if not tank.is_alive():
             continue
         rect = cell_rect(tank.row, tank.col)
@@ -294,10 +300,11 @@ def draw_board():
 
 
 def draw_bullets():
+    state = game.state
     elapsed = anim.elapsed()
     moving_bullets = set()
     active_paths = []
-    for event in game.state.last_bullet_paths:
+    for event in getattr(state, "last_bullet_paths", []):
         path = event["path"]
         duration = len(path) * BULLET_CELL_MS
         if not path or elapsed >= duration:
@@ -307,8 +314,8 @@ def draw_bullets():
             end_row, end_col = path[-1]
             moving_bullets.add((event["owner"], event["direction"], end_row, end_col))
 
-    for bullet in game.state.bullets:
-        if not game.state.in_bounds(bullet.row, bullet.col):
+    for bullet in state.bullets:
+        if not state.in_bounds(bullet.row, bullet.col):
             continue
         key = (bullet.owner, bullet.direction, bullet.row, bullet.col)
         if key in moving_bullets:
@@ -334,11 +341,12 @@ def draw_bullet_at(owner, direction, row, col):
 
 
 def draw_player_card(player, x, y, width):
+    state = game.state
     color = P0_COLOR if player == 0 else P1_COLOR
-    tank, base = game.state.tanks[player], game.state.bases[player]
+    tank, base = state.tanks[player], state.bases[player]
     rect = pygame.Rect(x, y, width, 106)
     pygame.draw.rect(screen, CARD_ALT, rect, border_radius=12)
-    pygame.draw.rect(screen, color if game.state.current_player == player else BORDER, rect, 2, border_radius=12)
+    pygame.draw.rect(screen, color if state.current_player == player else BORDER, rect, 2, border_radius=12)
     draw_text(f"PLAYER {player}", x + 14, y + 10, color, section_font)
     icon = "blue_box.png" if player == 0 else "pink_box.png"
     draw_sprite(icon, pygame.Rect(x + width - 37, y + 3, 28, 28))
@@ -363,26 +371,24 @@ def draw_button(rect, label, active=False, disabled=False):
     screen.blit(image, image.get_rect(center=rect.center))
 
 
-def game_finished():
-    return game.finished()
-
-
 def draw_panel():
+    state = game.state
     draw_text("MATCH", 582, 118, TEXT, section_font)
-    if game.state.is_terminal():
-        winner = game.state.winner()
+    if state.is_terminal():
+        winner = state.winner()
         status = f"Player {winner} wins" if winner is not None else "Draw"
         accent = P0_COLOR if winner == 0 else P1_COLOR if winner == 1 else GOLD
     elif game.turn_count >= game.max_actions:
         status, accent = "Draw · move limit reached", GOLD
     else:
-        status = f"Player {game.state.current_player} to move"
-        accent = P0_COLOR if game.state.current_player == 0 else P1_COLOR
+        status = f"Player {state.current_player} to move"
+        accent = P0_COLOR if state.current_player == 0 else P1_COLOR
     status_rect = pygame.Rect(582, 145, 492, 38)
     pygame.draw.rect(screen, CARD_ALT, status_rect, border_radius=9)
     pygame.draw.circle(screen, accent, (600, 164), 5)
     draw_text(status, 614, 154, TEXT, small)
-    mode = small.render("AUTO" if game.auto_play else "PAUSED", True, P0_COLOR if game.auto_play else MUTED)
+    mode = small.render("AUTO" if game.auto_play else "PAUSED", True,
+                        P0_COLOR if game.auto_play else MUTED)
     screen.blit(mode, mode.get_rect(midright=(1059, 164)))
 
     draw_player_card(0, 582, 197, 238)
@@ -393,10 +399,11 @@ def draw_panel():
     draw_button(buttons["P0"], f"P0  ·  {agents.name(0)}")
     draw_button(buttons["P1"], f"P1  ·  {agents.name(1)}")
 
-    can_play = not game_finished()
+    can_play = not game.finished()
     draw_text("ACTIONS", 582, 417, TEXT, section_font)
     draw_button(buttons["NEXT"], "NEXT MOVE", disabled=not can_play)
-    draw_button(buttons["PLAY"], "PAUSE" if game.auto_play else "AUTO PLAY", active=game.auto_play, disabled=not can_play)
+    draw_button(buttons["PLAY"], "PAUSE" if game.auto_play else "AUTO PLAY",
+                active=game.auto_play, disabled=not can_play)
     draw_button(buttons["RESET"], "RESET")
     draw_text("LAST MOVE", 582, 515, MUTED, tiny)
     draw_text(fit_text(game.last_action, small, 470), 582, 537, TEXT, small)
@@ -418,6 +425,9 @@ def draw_game():
     pygame.display.flip()
 
 
+# ---------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------
 def load_agent_dialog():
     import tkinter as tk
     from tkinter import filedialog
