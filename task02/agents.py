@@ -1,7 +1,8 @@
 import time
 from functools import lru_cache
 
-from game import Action, Base, Direction, Tank, Wall, create_default_state
+from game import (Action, Base, Direction, MOVE_TO_DIRECTION, Tank, Wall,
+                  create_default_state)
 
 
 class SearchTimeout(Exception):
@@ -71,7 +72,38 @@ class MinimaxAgent(Agent):
         )
 
     def root_action_preference(self, state, action, child):
-        return 0
+        """Resolve equal material-search values without arbitrary firing."""
+        player = state.current_player
+        preference = (
+            _tactical_position_score(child, player)
+            - _tactical_position_score(state, player)
+        )
+
+        if action == Action.FIRE:
+            tank = state.tanks[player]
+            target = first_hit(
+                state, tank.row, tank.col, tank.direction,
+                state.width + state.height,
+            )
+            enemy_tank = state.tanks[1 - player]
+            enemy_base = state.bases[1 - player]
+            if target is enemy_tank:
+                preference += 30
+            elif target is enemy_base:
+                preference += 24
+            elif (isinstance(target, Wall)
+                  and wall_blocks_base(target, tank.row, tank.col,
+                                       tank.direction, enemy_base)):
+                preference += 14
+            else:
+                preference -= 24
+
+        before = state.tanks[player]
+        after = child.tanks[player]
+        if action in MOVE_TO_DIRECTION and (before.row, before.col) == (
+                after.row, after.col):
+            preference -= 8
+        return preference
 
     def choose_action(self, state):
         self.nodes_expanded = 0
@@ -241,6 +273,45 @@ def distance_to_base(state, tank, base):
         tuple(sorted(state.walls)),
     )
     return distances.get((tank.row, tank.col))
+
+
+def _tactical_position_score(state, player):
+    """Small tie-break score for aiming, advancing, mobility and immediate risk."""
+    tank = state.tanks[player]
+    enemy_tank = state.tanks[1 - player]
+    enemy_base = state.bases[1 - player]
+    target = first_hit(state, tank.row, tank.col, tank.direction,
+                       state.width + state.height)
+
+    score = 0
+    if target is enemy_tank:
+        score += 30
+    elif target is enemy_base:
+        score += 24
+    elif isinstance(target, Wall) and wall_blocks_base(
+            target, tank.row, tank.col, tank.direction, enemy_base):
+        score += 14
+
+    # Prefer a shorter route to a useful firing position, without letting
+    # this tie-break outweigh the material value searched by Minimax.
+    distance = distance_to_base(state, tank, enemy_base)
+    if distance is not None:
+        score -= 2 * distance
+
+    score += sum(
+        not state.is_blocked(tank.row + direction.drow,
+                             tank.col + direction.dcol)
+        for direction in Direction
+    )
+
+    if first_hit(state, enemy_tank.row, enemy_tank.col,
+                 enemy_tank.direction, state.width + state.height) is tank:
+        score -= 30
+    for bullet in state.bullets:
+        if bullet.owner != player and first_hit(
+                state, bullet.row, bullet.col, bullet.direction, 3) is tank:
+            score -= 70
+    return score
 
 
 def wall_blocks_base(wall, row, col, direction, base):
