@@ -4,6 +4,10 @@ from collections import deque
 from game import Action, Direction, create_default_state, Wall
 
 
+class SearchTimeout(Exception):
+    """Raised when a depth-limited search exceeds its move budget."""
+
+
 class Agent:
     def __init__(self, name, depth):
         if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
@@ -17,6 +21,31 @@ class Agent:
 
     def choose_action(self, state):
         raise NotImplementedError
+
+    def iterative_deepening(self, state, time_budget):
+        """Return the best action from the deepest fully completed search."""
+        if time_budget <= 0:
+            raise ValueError("time_budget must be positive")
+        original_depth = self.depth
+        deadline = time.perf_counter() + time_budget
+        self.deadline = deadline
+        self.total_nodes = 0
+        best_action = state.get_legal_actions()[-1]
+        self.completed_depth = 0
+        try:
+            for depth in range(1, original_depth + 1):
+                self.depth = depth
+                try:
+                    action = self.choose_action(state)
+                except SearchTimeout:
+                    break
+                self.total_nodes += self.nodes_expanded
+                best_action = action
+                self.completed_depth = depth
+        finally:
+            self.depth = original_depth
+            self.deadline = None
+        return best_action
     
     def terminal_value(self, state, me, depth):
         u = state.utility(me)

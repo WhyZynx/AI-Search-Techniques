@@ -1,111 +1,108 @@
-# AI Search Techniques
-
-**Final project for Introduction to Artificial Intelligence**
+# AI Search Techniques — Final Project
 
 Ton Duc Thang University · Faculty of Information Technology
 
-This repository contains AI search implementations for N-Queens and a Constraint Satisfaction Problem (CSP) model for Kakuro.
+Course: Introduction to Artificial Intelligence
 
-## Project modules
+This repository implements the three programming tasks in the final project: N-Queens (SAT and local search), Tank Battle (adversarial search), and Kakuro (CSP). The report and demo video are submission deliverables and are not included here.
 
-| Task | Implementation | Main files |
-| --- | --- | --- |
-| N-Queens — propositional logic | CNF generation, Glucose3 solving, solution validation, and SAT experiments | `task01/logic/`, `task01/sat/`, `task01/experiments/` |
-| N-Queens — local search | Min-Conflicts with `random` and `most_conflicts` variable-selection strategies | `task01/min_conflicts.py`, `task01/min_conflicts_experiment.py` |
-| Tank Battle | Minimax, Alpha-Beta, heuristic agents, and PyGame interface | `task02/` |
-| Kakuro — CSP model | Variables, domains, sum and all-different constraints, and consistency checks | `task03/kakuro_model.py` |
+## Requirements and setup
 
-The Kakuro solver and graphical interface are in `task03/`.
+- Python 3 and pip
+- Packages in `requirements.txt`
+- A graphical desktop session for the PyGame interfaces
 
-## Requirements
-
-- Python 3.9
-- Dependencies listed in `requirements.txt` (`python-sat` provides the Glucose3 solver and `pygame` runs the Tank Battle UI)
-
-Create and activate the regular `.venv` from the repository root, then install dependencies from `requirements.txt`. On macOS, use the `python` command that selects Python 3.9; in the current environment `python3` selects Python 3.14, which makes pip try to build Pygame without the SDL headers.
-
-### Windows (PowerShell)
-
-```powershell
-py -3.9 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-For Command Prompt, use the equivalent activation command:
-
-```bat
-py -3.9 -m venv .venv
-.venv\Scripts\activate.bat
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
+Create a virtual environment, activate it, and install the dependencies:
 
 ### macOS
 
 ```bash
-python -m venv --clear .venv
+python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
 ### Linux
 
 ```bash
-python -m venv --clear .venv
+python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
-When you are done, run `deactivate` to leave the virtual environment.
+### Windows PowerShell
 
-## Run N-Queens
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-Start the interactive SAT solver from the `task01` directory:
+The project uses pygame-ce, which provides the `pygame` module used by the game. Use `deactivate` to leave the environment.
+
+## Task 1 — N-Queens
+
+### Glucose3 / SAT
+
+The CNF generator assigns one Boolean variable to each square. Exactly one queen is required in every row and column; pairwise negative clauses forbid queens on a shared diagonal. The program uses PySAT's Glucose3 solver.
 
 ```bash
 cd task01
 python main.py
 ```
 
-Choose **1** to solve a board. Enter a board size to see the CNF clause count, Glucose3 result, queen positions, and validation status.
+Choose `1` to solve a board and enter `N`. Choose `2` to run repeated experiments. The default range is `N=4` through `N=10`; the experiment reports variable and clause counts, CNF generation time, solver time, SAT status, and solution validation, then writes `sat_results.csv` in the current directory.
 
-Choose **2** to run SAT experiments. For example, enter `4-10` to test increasing board sizes, then enter the number of runs per size. The results are exported to `sat_results.csv` by default. The repository includes the recorded N=4–10 results in `task01/sat_results.csv`.
+### Min-Conflicts
 
-## Run Min-Conflicts experiments
-
-Run this command from the repository root:
+From the repository root:
 
 ```bash
 python -m task01.min_conflicts_experiment
 ```
 
-The experiment compares the standard random conflicted-variable choice with the `most_conflicts` heuristic over multiple board sizes. It reports success rate, average steps, and average runtime.
+This compares random selection of a conflicted column with the `most_conflicts` selection heuristic. It reports success rate, average repair steps, and average runtime for each board size.
 
-## Use the Kakuro CSP model
+## Task 2 — Tank Battle
 
-A white cell is written as `"."`. A clue cell is a dictionary with an optional `"right"` sum and/or `"down"` sum. The model uses `(row, column)` tuples as variable identifiers and gives each white cell the domain `{1, ..., 9}`.
+### Play the graphical game
 
-```python
-from task03.kakuro_model import KakuroModel
+Run from the repository root:
 
-grid = [
-    ["#", {"down": 4}, {"down": 6}],
-    [{"right": 3}, ".", "."],
-    [{"right": 7}, ".", "."],
-]
-
-model = KakuroModel(grid)
-solution = {
-    (1, 1): 1,
-    (1, 2): 2,
-    (2, 1): 3,
-    (2, 2): 4,
-}
-print(model.is_solution_valid(solution))
+```bash
+python task02/tank_ui.py
 ```
 
-Each run enforces its clue sum and prohibits repeated digits. `is_consistent()` checks partial assignments; `is_solution_valid()` checks a complete assignment.
+Select an algorithm for each player, then use **Next Move** or **Auto Play**. The keyboard shortcuts are `Q` / `E` to change the selected player’s algorithm, `N` for one move, `P` to toggle automatic play, `R` to reset, and `L` to load an external Python agent file. The game uses built-in placeholder sprites if image assets are unavailable.
+
+An external agent must expose a class with `choose_action(state)` that returns one of the `Action` values from `task02/game.py`. You can also pass one or more Python agent files on launch:
+
+```bash
+python task02/tank_ui.py /path/to/agent.py
+```
+
+### Run game rules checks and search experiments
+
+```bash
+python -m unittest discover -s task02 -p 'test_*.py'
+cd task02
+python experiments.py
+```
+
+The experiment compares Minimax, Alpha-Beta, Heuristic Minimax, and Heuristic Alpha-Beta on shared scenarios. It reports search time, explored nodes, agreement with the corresponding Minimax action, and iterative-deepening depth under a time budget. CSV outputs and environment details are written under `task02/results/`.
+
+## Task 3 — Kakuro CSP
+
+The model represents every white square as a variable with domain `{1, ..., 9}`. Each across/down run has a target sum and an all-different constraint. The solver combines constraint propagation, MRV with degree tie-breaking, least-constraining-value ordering, and backtracking. The included UI contains the more complex 9×9 puzzle from the assignment and displays domains, propagation, choices, and backtracking events.
+
+```bash
+python task03/ui/kakuro_ui.py
+```
+
+Click **Solve**, toggle **Domains** to display candidate values, and use **Next** / **Previous** or the left/right arrow keys to inspect the recorded search trace. Click a white cell to inspect its current domain.
+
+The model and solver can also be used independently by passing a grid to `KakuroModel` and calling `solve(model)` from `task03.solver.backtracking`.
+
+## Submission checklist
+
+The assignment asks each group member to submit a ZIP containing the named project folder, source subfolders, `README.md`, `requirements.txt`, `report.pdf`, and `demo.txt` with the demo URL. Preserve notebook cell outputs if notebooks are added. Check the course instructions for the exact group/student folder name and deadline.
