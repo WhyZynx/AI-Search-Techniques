@@ -5,6 +5,7 @@ import pygame
 
 from game import Action, Direction, create_default_state
 from agents import AGENT_REGISTRY, load_external_agents
+from engine import GameEngine
 
 
 pygame.init()
@@ -72,10 +73,12 @@ IMPACT_DURATION = 350
 
 class AgentManager:
 
-    def __init__(self, default="Heuristic Alpha-Beta"):
+    def __init__(self, defaults=("Minimax", "Heuristic Alpha-Beta")):
         self.names = list(AGENT_REGISTRY)
-        start = self.names.index(default) if default in self.names else 0
-        self.selected = [start, start]
+        self.selected = [
+            self.names.index(name) if name in self.names else 0
+            for name in defaults
+        ]
 
     def refresh(self):
         current = [self.name(0), self.name(1)]
@@ -127,7 +130,7 @@ class GameController:
         self.reset()
 
     def reset(self):
-        self.state = create_default_state()
+        self.engine = GameEngine(create_default_state())
         self.history = [self.state]
         self.history_index = 0
         self.auto_play = False
@@ -136,27 +139,42 @@ class GameController:
         self.last_step_time = 0
         self.animations.reset()
 
+    @property
+    def state(self):
+        return self.engine.state
+
+    @state.setter
+    def state(self, value):
+        self.engine.state = value
+
     def finished(self):
         return self.state.is_terminal() or self.turn_count >= self.max_actions
 
     def step(self):
         if self.finished():
             return
-        player = self.state.current_player
-        agent = self.agents.create(player, self.search_depth)
-        action = agent.choose_action(self.state)
-        if action not in self.state.get_legal_actions():
-            self.last_action = (f"Player {player} · invalid action from "
-                                f"{self.agents.name(player)}")
-            self.auto_play = False
-            return
-        self.state = self.state.apply_action(action)
+        decisions = []
+        labels = []
+        legal_actions = self.state.get_legal_actions()
+        for player in (0, 1):
+            player_view = self.state.copy()
+            player_view.current_player = player
+            agent = self.agents.create(player, self.search_depth)
+            action = agent.choose_action(player_view)
+            if action not in legal_actions:
+                labels.append(f"P{player} invalid → Stay")
+                action = Action.STAY
+            else:
+                labels.append(f"P{player} {action.name.replace('_', ' ').title()}")
+            decisions.append(action)
+
+        self.engine.step(decisions)
         del self.history[self.history_index + 1:]
         self.history.append(self.state)
         self.history_index += 1
         self.animations.start()
-        self.last_action = f"Player {player} · {action.name.replace('_', ' ').title()}"
         self.turn_count += 1
+        self.last_action = " · ".join(labels)
 
     def update(self):
         if not self.auto_play:
@@ -174,6 +192,7 @@ class GameController:
         self.history_index -= 1
         self.state = self.history[self.history_index]
         self.turn_count = self.history_index
+        self.engine.cycle_count = self.turn_count
         self.last_action = "Previous move"
         self.animations.start()
 
@@ -183,6 +202,7 @@ class GameController:
             self.history_index += 1
             self.state = self.history[self.history_index]
             self.turn_count = self.history_index
+            self.engine.cycle_count = self.turn_count
             self.last_action = "Next move"
             self.animations.start()
         else:
@@ -240,7 +260,7 @@ def fit_text(value, used_font, max_width):
 
 
 def cell_rect(row, col):
-    return pygame.Rect(BOARD_X + col * CELL + 1, BOARD_Y + row * CELL + 1, CELL - 2, CELL - 2)
+    return pygame.Rect(BOARD_X + col * CELL, BOARD_Y + row * CELL, CELL, CELL)
 
 
 def draw_hp_bar(x, y, width, hp, maximum, color):
@@ -265,8 +285,21 @@ def draw_board():
             rect = cell_rect(row, col)
             if not draw_sprite("grass.png", rect):
                 color = (231, 238, 246) if (row + col) % 2 == 0 else (221, 231, 242)
-                pygame.draw.rect(screen, color, rect, border_radius=4)
-            pygame.draw.rect(screen, (211, 225, 204), rect, 1, border_radius=4)
+                pygame.draw.rect(screen, color, rect)
+
+    grid_color = (211, 225, 204)
+    for col in range(state.width + 1):
+        x = BOARD_X + col * CELL
+        pygame.draw.line(
+            screen, grid_color, (x, BOARD_Y),
+            (x, BOARD_Y + state.height * CELL), 1,
+        )
+    for row in range(state.height + 1):
+        y = BOARD_Y + row * CELL
+        pygame.draw.line(
+            screen, grid_color, (BOARD_X, y),
+            (BOARD_X + state.width * CELL, y), 1,
+        )
 
     for wall in state.walls.values():
         rect = cell_rect(wall.row, wall.col).inflate(-3, -3)
@@ -503,7 +536,7 @@ def draw_player_card(player, x, y, width):
     tank, base = state.tanks[player], state.bases[player]
     rect = pygame.Rect(x, y, width, 106)
     pygame.draw.rect(screen, CARD_ALT, rect, border_radius=12)
-    pygame.draw.rect(screen, color if state.current_player == player else BORDER, rect, 2, border_radius=12)
+    pygame.draw.rect(screen, color, rect, 2, border_radius=12)
     draw_text(f"PLAYER {player}", x + 14, y + 10, color, section_font)
     icon = "duck_front.png" if player == 0 else "duck2_front.png"
     draw_sprite(icon, pygame.Rect(x + width - 37, y + 3, 28, 28))
@@ -538,8 +571,8 @@ def draw_panel():
     elif game.turn_count >= game.max_actions:
         status, accent = "Draw · move limit reached", GOLD
     else:
-        status = f"Player {state.current_player} to move"
-        accent = P0_COLOR if state.current_player == 0 else P1_COLOR
+        status = f"Cycle {game.turn_count + 1} · both agents choose"
+        accent = BLUE
     status_rect = pygame.Rect(582, 145, 492, 38)
     pygame.draw.rect(screen, CARD_ALT, status_rect, border_radius=9)
     pygame.draw.circle(screen, accent, (600, 164), 5)
@@ -558,13 +591,13 @@ def draw_panel():
 
     can_play = not game.finished()
     draw_text("ACTIONS", 582, 417, TEXT, section_font)
-    draw_button(buttons["NEXT"], "NEXT MOVE", disabled=not can_play)
+    draw_button(buttons["NEXT"], "NEXT CYCLE", disabled=not can_play)
     draw_button(buttons["PLAY"], "PAUSE" if game.auto_play else "AUTO PLAY",
                 active=game.auto_play, disabled=not can_play)
     draw_button(buttons["RESET"], "RESET")
     draw_text("LAST MOVE", 582, 515, MUTED, tiny)
     draw_text(fit_text(game.last_action, small, 470), 582, 537, TEXT, small)
-    draw_text("←/→ step · Q/E agents · N move · SPACE play · R reset · ESC quit", 582, 625, MUTED, tiny)
+    draw_text("←/→ cycle · Q/E agents · N cycle · SPACE play · R reset · ESC quit", 582, 625, MUTED, tiny)
 
 
 def draw_game():

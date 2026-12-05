@@ -137,7 +137,64 @@ class GameState:
         return [Action.FIRE, Action.MOVE_UP, Action.MOVE_DOWN,
                 Action.MOVE_LEFT, Action.MOVE_RIGHT, Action.STAY]
 
+    def apply_cycle(self, actions):
+        """Apply both players' actions from the same pre-cycle state."""
+        if isinstance(actions, dict):
+            actions = [actions.get(player, Action.STAY) for player in (0, 1)]
+        if len(actions) != 2 or any(action not in self.get_legal_actions()
+                                    for action in actions):
+            raise ValueError("actions must contain one legal action per player")
+
+        new_state = self.copy()
+        origins = [(tank.row, tank.col) for tank in new_state.tanks]
+        destinations = list(origins)
+
+        for player, action in enumerate(actions):
+            tank = new_state.tanks[player]
+            if not tank.is_alive():
+                continue
+            if action == Action.FIRE:
+                new_state.bullets.append(
+                    Bullet(tank.row, tank.col, tank.direction, player)
+                )
+            elif action in MOVE_TO_DIRECTION:
+                direction = MOVE_TO_DIRECTION[action]
+                tank.direction = direction
+                row = tank.row + direction.drow
+                col = tank.col + direction.dcol
+                if (new_state.in_bounds(row, col)
+                        and (row, col) not in new_state.walls
+                        and new_state.base_at(row, col) is None):
+                    destinations[player] = (row, col)
+
+        alive = [tank.is_alive() for tank in new_state.tanks]
+        if alive == [True, True]:
+            if (destinations[0] == destinations[1]
+                    and destinations[0] != origins[0]):
+                destinations = list(origins)
+            elif (destinations[0] == origins[1]
+                  and destinations[1] == origins[0]):
+                destinations = list(origins)
+            else:
+                for player in (0, 1):
+                    other = 1 - player
+                    if (destinations[player] == origins[other]
+                            and destinations[other] == origins[other]):
+                        destinations[player] = origins[player]
+
+        for tank, (row, col) in zip(new_state.tanks, destinations):
+            tank.row, tank.col = row, col
+
+        paths = new_state._resolve_bullet_tank_collisions()
+        if new_state.is_terminal():
+            new_state.bullets = []
+            new_state.last_bullet_paths = paths
+        else:
+            new_state._move_bullets(paths)
+        return new_state
+
     def apply_action(self, action):
+        """Advance one alternating action for adversarial-search trees."""
         new_state = self.copy()
         existing_bullets = list(new_state.bullets)
         collision_paths = new_state._resolve_bullet_tank_collisions(
@@ -330,18 +387,27 @@ class GameState:
 
 def create_default_state():
     tanks = [
-        Tank(row=6, col=4, direction=Direction.UP, owner=0),
-        Tank(row=2, col=4, direction=Direction.DOWN, owner=1),
+        Tank(row=8, col=3, direction=Direction.UP, owner=0),
+        Tank(row=2, col=7, direction=Direction.DOWN, owner=1),
     ]
     bases = [
-        Base(row=8, col=4, owner=0),
-        Base(row=0, col=4, owner=1),
+        Base(row=10, col=5, owner=0),
+        Base(row=0, col=5, owner=1),
     ]
-    wall_positions = [(7, 3), (7, 4), (7, 5),
-                      (1, 3), (1, 4), (1, 5),
-                      (4, 2), (4, 3), (4, 5), (4, 6)]
+    wall_positions = [
+        (0, 1), (0, 4),
+        (1, 1), (1, 4), (1, 8),
+        (2, 1), (2, 6), (2, 10),
+        (4, 2), (4, 4), (4, 5),
+        (5, 0), (5, 1), (5, 2), (5, 6), (5, 7), (5, 8),
+        (6, 3), (6, 4),
+        (7, 1), (7, 6), (7, 7), (7, 9),
+        (8, 4), (8, 9),
+        (9, 0), (9, 5), (9, 7), (9, 9),
+        (10, 0), (10, 2), (10, 9), (10, 10),
+    ]
     walls = {pos: Wall(pos[0], pos[1]) for pos in wall_positions}
-    return GameState(9, 9, tanks, bases, walls)
+    return GameState(11, 11, tanks, bases, walls)
 
 
 if __name__ == "__main__":

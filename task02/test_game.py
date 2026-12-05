@@ -30,6 +30,16 @@ class TestGame(unittest.TestCase):
                 self.assertLess(alpha_beta.nodes_expanded,
                                 minimax.nodes_expanded)
 
+    def test_heuristic_takes_a_different_route_after_approaching_center(self):
+        state = create_default_state()
+        for action in (Action.MOVE_UP, Action.MOVE_RIGHT,
+                       Action.MOVE_RIGHT, Action.MOVE_UP):
+            state = state.apply_cycle([action, Action.STAY])
+
+        self.assertEqual(MinimaxAgent(4).choose_action(state), Action.MOVE_UP)
+        self.assertEqual(HeuristicMinimaxAgent(4).choose_action(state),
+                         Action.FIRE)
+
     def test_minimax_does_not_fire_into_an_empty_lane_on_a_tie(self):
         state = create_default_state()
         state.tanks[0].direction = Direction.LEFT

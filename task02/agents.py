@@ -67,27 +67,43 @@ class MinimaxAgent(Agent):
         other_tank = state.tanks[1 - player]
         own_base = state.bases[player]
         other_base = state.bases[1 - player]
-        return (
+        material = (
             25 * (own_tank.hp - other_tank.hp)
             + 15 * (own_base.hp - other_base.hp)
         )
+        own_distance = distance_to_base(state, own_tank, other_base)
+        other_distance = distance_to_base(state, other_tank, own_base)
+        if own_distance is None:
+            own_distance = state.width + state.height
+        if other_distance is None:
+            other_distance = state.width + state.height
+        progress = 2 * (other_distance - own_distance)
+        score = material + progress
+
+        for bullet in state.bullets:
+            target, distance = first_hit_with_distance(
+                state, bullet.row, bullet.col, bullet.direction,
+                state.width + state.height,
+            )
+            if not isinstance(target, (Tank, Base)):
+                continue
+            cycles_to_hit = (distance + 2) // 3
+            urgency = 1 / (1 + 0.5 * (cycles_to_hit - 1))
+            shooter_sign = 1 if bullet.owner == player else -1
+            impact_sign = 1 if target.owner != bullet.owner else -1
+            damage_value = 25 if isinstance(target, Tank) else 15
+            score += shooter_sign * impact_sign * damage_value * urgency
+
+        return score
 
     def root_action_preference(self, state, action, child):
-        player = state.current_player
-        preference = (
-            _tactical_position_score(child, player)
-            - _tactical_position_score(state, player)
-        )
-
-        if action == Action.FIRE:
-            preference += _shot_quality(state, player)
-
-        before = state.tanks[player]
-        after = child.tanks[player]
-        if action in MOVE_TO_DIRECTION and (before.row, before.col) == (
-                after.row, after.col):
-            preference -= 8
-        return preference
+        if action == Action.STAY:
+            return -1
+        if action in MOVE_TO_DIRECTION:
+            player = state.current_player
+            before, after = state.tanks[player], child.tanks[player]
+            return 1 if (before.row, before.col) != (after.row, after.col) else -1
+        return 0
 
     def choose_action(self, state):
         self.nodes_expanded = 0
@@ -261,63 +277,6 @@ def distance_to_base(state, tank, base):
     return distances.get((tank.row, tank.col))
 
 
-def _tactical_position_score(state, player):
-    tank = state.tanks[player]
-    enemy_tank = state.tanks[1 - player]
-    enemy_base = state.bases[1 - player]
-    target, distance_to_target = first_hit_with_distance(
-        state, tank.row, tank.col, tank.direction,
-        state.width + state.height,
-    )
-
-    score = 0
-    if target is enemy_tank:
-        score += 30 if distance_to_target <= 3 else 6
-    elif target is enemy_base:
-        score += 24
-    elif isinstance(target, Wall) and wall_blocks_base(
-            target, tank.row, tank.col, tank.direction, enemy_base):
-        score += 14
-
-    distance = distance_to_base(state, tank, enemy_base)
-    if distance is not None:
-        score -= 2 * distance
-
-    score += sum(
-        not state.is_blocked(tank.row + direction.drow,
-                             tank.col + direction.dcol)
-        for direction in Direction
-    )
-
-    if first_hit(state, enemy_tank.row, enemy_tank.col,
-                 enemy_tank.direction, state.width + state.height) is tank:
-        score -= 30
-    for bullet in state.bullets:
-        if bullet.owner != player and first_hit(
-                state, bullet.row, bullet.col, bullet.direction, 3) is tank:
-            score -= 70
-    return score
-
-
-def _shot_quality(state, player):
-    tank = state.tanks[player]
-    target, distance = first_hit_with_distance(
-        state, tank.row, tank.col, tank.direction,
-        state.width + state.height,
-    )
-    if target is state.tanks[1 - player]:
-        return 32 if distance <= 3 else 6
-    if target is state.bases[1 - player]:
-        return 24
-    if isinstance(target, Wall):
-        if wall_blocks_base(
-                target, tank.row, tank.col, tank.direction,
-                state.bases[1 - player]):
-            return 14 * (4 - target.hp)
-        return -35
-    return -35
-
-
 def wall_blocks_base(wall, row, col, direction, base):
     wall_row, wall_col = wall.row - row, wall.col - col
     base_row, base_col = base.row - wall.row, base.col - wall.col
@@ -352,6 +311,10 @@ class HeuristicMixin:
             if ((own_before.row, own_before.col)
                     == (own_after.row, own_after.col)):
                 preference -= 25
+            else:
+                preference += 4
+        elif action == Action.STAY:
+            preference -= 8
 
         if action == Action.FIRE:
             tank = state.tanks[player]
@@ -431,6 +394,7 @@ class HeuristicMixin:
             score -= W_APPROACH * (state.width + state.height)
         else:
             score += W_APPROACH * (state.width + state.height - distance)
+
         return score
 
     def _bullet_score(self, state, player):

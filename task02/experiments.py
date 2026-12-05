@@ -2,6 +2,7 @@ import random
 import time
 
 from game import create_default_state
+from engine import GameEngine
 from agents import (Agent, MinimaxAgent, AlphaBetaAgent,
                     HeuristicMinimaxAgent, HeuristicAlphaBetaAgent)
 
@@ -43,7 +44,8 @@ def make_scenarios(n=10, seed=0):
         for _ in range(rng.choice([2, 4, 6, 8, 10])):
             if s.is_terminal():
                 break
-            s = s.apply_action(rng.choice(s.get_legal_actions()))
+            actions = [rng.choice(s.get_legal_actions()) for _ in (0, 1)]
+            s = s.apply_cycle(actions)
         if not s.is_terminal():
             scenarios.append(s)
     return scenarios
@@ -80,14 +82,18 @@ def benchmark(depths=(1, 2, 3, 4), n_scenarios=10):
         print()
 
 def play_match(agent0, agent1, max_cycles=60):
-    state = create_default_state()
+    engine = GameEngine(create_default_state())
     agents = [agent0, agent1]
     for cycle in range(1, max_cycles + 1):
-        for _ in range(2):
-            action = agents[state.current_player].choose_action(state)
-            state = state.apply_action(action)
-            if state.is_terminal():
-                return state.winner(), cycle
+        state = engine.state
+        actions = []
+        for player, agent in enumerate(agents):
+            player_view = state.copy()
+            player_view.current_player = player
+            actions.append(agent.choose_action(player_view))
+        state = engine.step(actions)
+        if state.is_terminal():
+            return state.winner(), cycle
     return None, max_cycles
 
 

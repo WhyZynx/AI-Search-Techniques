@@ -73,7 +73,7 @@ Run from the repository root:
 python task02/tank_ui.py
 ```
 
-Select an algorithm for each player, then use **Next Move** or **Auto Play**. Bullets move cell by cell, up to three cells per cycle, and continue in later cycles until they hit an entity or leave the board. Use the left/right arrow keys to step backward/forward through the match; `Q` / `E` change the selected player’s algorithm, `N` makes a move, `SPACE` toggles automatic play, `R` resets, and `ESC` quits.
+Select an algorithm for each player, then use **Next Cycle** or **Auto Play**. Both agents choose from the same game state before the engine applies their actions together. Bullets then move cell by cell, up to three cells per cycle, and continue in later cycles until they hit an entity or leave the board. Minimax still alternates players internally while searching. Use the left/right arrow keys to step backward/forward through the match; `Q` / `E` change the selected player’s algorithm, `N` advances one cycle, `SPACE` toggles automatic play, `R` resets, and `ESC` quits.
 
 An external agent must expose a class with `choose_action(state)` that returns one of the `Action` values from `task02/game.py`. You can also pass one or more Python agent files on launch:
 
