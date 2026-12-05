@@ -33,11 +33,18 @@ class TestGame(unittest.TestCase):
     def test_minimax_does_not_fire_into_an_empty_lane_on_a_tie(self):
         state = create_default_state()
         state.tanks[0].direction = Direction.LEFT
+        state.walls[(6, 3)] = Wall(6, 3)
 
         self.assertEqual(MinimaxAgent(depth=1).choose_action(state),
                          Action.MOVE_UP)
         self.assertEqual(AlphaBetaAgent(depth=1).choose_action(state),
                          Action.MOVE_UP)
+
+    def test_minimax_fires_when_facing_an_enemy_in_a_clear_lane(self):
+        state = make_state(t0=(5, 4))
+
+        self.assertEqual(MinimaxAgent(depth=1).choose_action(state),
+                         Action.FIRE)
 
     def test_heuristic_tracks_bullets_more_than_three_cells_away(self):
         state = make_state(t0=(6, 3), t1=(2, 6))

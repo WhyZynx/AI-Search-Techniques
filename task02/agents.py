@@ -57,6 +57,7 @@ class Agent:
         return 0
 
 
+# MINIMAX SEARCH
 class MinimaxAgent(Agent):
     def __init__(self, depth=3, name="Minimax"):
         super().__init__(name, depth)
@@ -72,7 +73,6 @@ class MinimaxAgent(Agent):
         )
 
     def root_action_preference(self, state, action, child):
-        """Resolve equal material-search values without arbitrary firing."""
         player = state.current_player
         preference = (
             _tactical_position_score(child, player)
@@ -80,23 +80,7 @@ class MinimaxAgent(Agent):
         )
 
         if action == Action.FIRE:
-            tank = state.tanks[player]
-            target = first_hit(
-                state, tank.row, tank.col, tank.direction,
-                state.width + state.height,
-            )
-            enemy_tank = state.tanks[1 - player]
-            enemy_base = state.bases[1 - player]
-            if target is enemy_tank:
-                preference += 30
-            elif target is enemy_base:
-                preference += 24
-            elif (isinstance(target, Wall)
-                  and wall_blocks_base(target, tank.row, tank.col,
-                                       tank.direction, enemy_base)):
-                preference += 14
-            else:
-                preference -= 24
+            preference += _shot_quality(state, player)
 
         before = state.tanks[player]
         after = child.tanks[player]
@@ -156,6 +140,7 @@ class MinimaxAgent(Agent):
             return max(values)          
         return min(values)              
     
+# ALPHA-BETA PRUNING
 class AlphaBetaAgent(MinimaxAgent):
     def __init__(self, depth=3, name="Alpha-Beta"):
         super().__init__(depth, name)
@@ -206,6 +191,7 @@ class AlphaBetaAgent(MinimaxAgent):
             return value
 
 
+# HEURISTIC WEIGHTS
 W_TANK_HP, W_BASE_HP = 150, 100
 W_AIM_TANK, W_AIM_BASE = 28, 20
 W_BULLET_TANK, W_BULLET_BASE = 150, 100
@@ -276,24 +262,23 @@ def distance_to_base(state, tank, base):
 
 
 def _tactical_position_score(state, player):
-    """Small tie-break score for aiming, advancing, mobility and immediate risk."""
     tank = state.tanks[player]
     enemy_tank = state.tanks[1 - player]
     enemy_base = state.bases[1 - player]
-    target = first_hit(state, tank.row, tank.col, tank.direction,
-                       state.width + state.height)
+    target, distance_to_target = first_hit_with_distance(
+        state, tank.row, tank.col, tank.direction,
+        state.width + state.height,
+    )
 
     score = 0
     if target is enemy_tank:
-        score += 30
+        score += 30 if distance_to_target <= 3 else 6
     elif target is enemy_base:
         score += 24
     elif isinstance(target, Wall) and wall_blocks_base(
             target, tank.row, tank.col, tank.direction, enemy_base):
         score += 14
 
-    # Prefer a shorter route to a useful firing position, without letting
-    # this tie-break outweigh the material value searched by Minimax.
     distance = distance_to_base(state, tank, enemy_base)
     if distance is not None:
         score -= 2 * distance
@@ -314,6 +299,25 @@ def _tactical_position_score(state, player):
     return score
 
 
+def _shot_quality(state, player):
+    tank = state.tanks[player]
+    target, distance = first_hit_with_distance(
+        state, tank.row, tank.col, tank.direction,
+        state.width + state.height,
+    )
+    if target is state.tanks[1 - player]:
+        return 32 if distance <= 3 else 6
+    if target is state.bases[1 - player]:
+        return 24
+    if isinstance(target, Wall):
+        if wall_blocks_base(
+                target, tank.row, tank.col, tank.direction,
+                state.bases[1 - player]):
+            return 14 * (4 - target.hp)
+        return -35
+    return -35
+
+
 def wall_blocks_base(wall, row, col, direction, base):
     wall_row, wall_col = wall.row - row, wall.col - col
     base_row, base_col = base.row - wall.row, base.col - wall.col
@@ -324,6 +328,7 @@ def wall_blocks_base(wall, row, col, direction, base):
     return wall_steps > 0 and base_steps > 0 and wall_cross == 0 and base_cross == 0
 
 
+# HEURISTIC EVALUATION
 class HeuristicMixin:
     def evaluate(self, state, me):
         return (
@@ -465,11 +470,13 @@ class HeuristicMixin:
         return score
 
 
+# HEURISTIC MINIMAX
 class HeuristicMinimaxAgent(HeuristicMixin, MinimaxAgent):
     def __init__(self, depth=3):
         super().__init__(depth, name="Heuristic Minimax")
 
 
+# HEURISTIC ALPHA-BETA
 class HeuristicAlphaBetaAgent(HeuristicMixin, AlphaBetaAgent):
     def __init__(self, depth=3):
         super().__init__(depth, name="Heuristic Alpha-Beta")
