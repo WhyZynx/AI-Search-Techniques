@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
-WIN_SCORE = 1000
+WIN_SCORE = 100_000
 
 
 class Action(Enum):
@@ -142,9 +142,29 @@ class GameState:
 
     def apply_action(self, action):
         new_state = self.copy()
-        new_state._do_action(action)
-        if self.current_player == 1:
-            new_state._move_bullets()   # hết 1 cycle (cả 2 người đã đi) thì đạn bay
+        existing_bullets = list(new_state.bullets)
+        collision_paths = new_state._resolve_bullet_tank_collisions(
+            existing_bullets
+        )
+        if not new_state.is_terminal():
+            new_state._do_action(action)
+            # A tank can move into a bullet's current cell before the next
+            # bullet phase. Resolve that collision now so it cannot slip
+            # through the tank when bullets advance later in the cycle.
+            if action in MOVE_TO_DIRECTION:
+                collision_paths.extend(
+                    new_state._resolve_bullet_tank_collisions(
+                        existing_bullets
+                    )
+                )
+
+        if new_state.is_terminal():
+            new_state.bullets = []
+            new_state.last_bullet_paths = collision_paths
+        elif self.current_player == 1:
+            new_state._move_bullets(collision_paths)
+        else:
+            new_state.last_bullet_paths = collision_paths
         new_state.current_player = 1 - self.current_player
         return new_state
 
@@ -188,81 +208,118 @@ class GameState:
 
         return None
 
-    def _move_bullets(self):
-        """Di chuyển đạn và xử lý sát thương sau khi tất cả đạn di chuyển."""
-
-        remaining = []
+    def _resolve_bullet_tank_collisions(self, candidates=None):
+        """Resolve bullets already occupying a tank's cell."""
+        candidates = list(self.bullets if candidates is None else candidates)
+        active_ids = {id(bullet) for bullet in self.bullets}
+        hit_ids = set()
         damage = {}
         paths = []
 
-        for bullet in self.bullets:
-            start = (bullet.row, bullet.col)
-            path = []
-            hit = False
-            impact = None
-
-            # Mỗi viên đạn di chuyển tối đa 3 ô trong một cycle
-            for _ in range(3):
-                bullet.row += bullet.direction.drow
-                bullet.col += bullet.direction.dcol
-
-                current = (bullet.row, bullet.col)
-                path.append(current)
-
-                target = self._bullet_target(
-                    bullet.row, bullet.col
-                )
-
-                if target is not None:
-                    hit = True
-
-                    if target != "out":
-                        damage[target] = damage.get(target, 0) + 1
-
-                        impact = {
-                            "row": bullet.row,
-                            "col": bullet.col,
-                            "type": target[0]
-                        }
-                    else:
-                        impact = {
-                            "row": bullet.row,
-                            "col": bullet.col,
-                            "type": "boundary"
-                        }
-
-                    break
-
-            if not hit:
-                remaining.append(bullet)
-
-            # Lưu dữ liệu để tank_ui.py hiển thị hoạt ảnh
+        for bullet in candidates:
+            if id(bullet) not in active_ids:
+                continue
+            tank = self.tank_at(bullet.row, bullet.col)
+            # A newly fired bullet is created on the firing tank's cell; it
+            # leaves that cell during the next bullet phase and cannot hit
+            # its shooter at launch.
+            if tank is None or tank.owner == bullet.owner:
+                continue
+            hit_ids.add(id(bullet))
+            damage[tank.owner] = damage.get(tank.owner, 0) + 1
             paths.append({
-                "start": start,
-                "path": path,
+                "start": (bullet.row, bullet.col),
+                "path": [(bullet.row, bullet.col)],
                 "owner": bullet.owner,
                 "direction": bullet.direction,
-                "survived": not hit,
-                "hit": hit,
-                "impact": impact
+                "survived": False,
+                "hit": True,
+                "impact": {
+                    "row": bullet.row,
+                    "col": bullet.col,
+                    "type": "tank",
+                },
             })
 
-        # Xử lý sát thương sau khi tất cả viên đạn đã di chuyển
-        for (kind, key), dmg in damage.items():
+        if not hit_ids:
+            return paths
+        for owner, amount in damage.items():
+            self.tanks[owner].hp -= amount
+        self.bullets = [b for b in self.bullets if id(b) not in hit_ids]
+        return paths
 
-            if kind == "wall":
-                self.walls[key].hp -= dmg
+    def _move_bullets(self, prior_paths=None):
+        """Advance all bullets cell by cell, resolving each cycle step together."""
+        paths = list(prior_paths or [])
+        records = [{
+            "bullet": bullet,
+            "start": (bullet.row, bullet.col),
+            "path": [],
+            "hit": False,
+            "impact": None,
+        } for bullet in self.bullets]
 
-                if self.walls[key].hp <= 0:
-                    del self.walls[key]
+        # All bullets advance one cell, then collisions and damage resolve
+        # before any bullet advances to the next cell in this game cycle.
+        for _ in range(3):
+            damage = {}
+            for record in records:
+                if record["hit"]:
+                    continue
 
-            elif kind == "tank":
-                self.tanks[key].hp -= dmg
+                bullet = record["bullet"]
+                bullet.row += bullet.direction.drow
+                bullet.col += bullet.direction.dcol
+                record["path"].append((bullet.row, bullet.col))
 
-            elif kind == "base":
-                self.bases[key].hp -= dmg
+                target = self._bullet_target(bullet.row, bullet.col)
+                if target is None:
+                    continue
 
-        self.bullets = remaining
+                record["hit"] = True
+                if target == "out":
+                    record["impact"] = {
+                        "row": bullet.row,
+                        "col": bullet.col,
+                        "type": "boundary",
+                    }
+                else:
+                    damage[target] = damage.get(target, 0) + 1
+                    record["impact"] = {
+                        "row": bullet.row,
+                        "col": bullet.col,
+                        "type": target[0],
+                    }
+
+            for (kind, key), amount in damage.items():
+                if kind == "wall":
+                    wall = self.walls.get(key)
+                    if wall is not None:
+                        wall.hp -= amount
+                        if wall.hp <= 0:
+                            del self.walls[key]
+                elif kind == "tank":
+                    self.tanks[key].hp -= amount
+                elif kind == "base":
+                    self.bases[key].hp -= amount
+
+            # The round ends immediately after this cell step if an entity
+            # has been destroyed. Hits in the same step resolve together.
+            if self.is_terminal():
+                break
+
+        self.bullets = [
+            record["bullet"] for record in records if not record["hit"]
+        ] if not self.is_terminal() else []
+        paths.extend({
+            "start": record["start"],
+            "path": record["path"],
+            "owner": record["bullet"].owner,
+            "direction": record["bullet"].direction,
+            "survived": not record["hit"],
+            "hit": record["hit"],
+            "impact": record["impact"],
+        } for record in records if record["path"])
         self.last_bullet_paths = paths
         
     def _is_defeated(self, player):

@@ -73,7 +73,7 @@ Run from the repository root:
 python task02/tank_ui.py
 ```
 
-Select an algorithm for each player, then use **Next Move** or **Auto Play**. The keyboard shortcuts are `Q` / `E` to change the selected player’s algorithm, `N` for one move, `P` to toggle automatic play, `R` to reset, and `L` to load an external Python agent file. The game uses built-in placeholder sprites if image assets are unavailable.
+Select an algorithm for each player, then use **Next Move** or **Auto Play**. Bullets move cell by cell, up to three cells per cycle, and continue in later cycles until they hit an entity or leave the board. Use the left/right arrow keys to step backward/forward through the match; `Q` / `E` change the selected player’s algorithm, `N` makes a move, `P` toggles automatic play, `R` resets, and `L` loads an external agent. The game uses built-in placeholder sprites if image assets are unavailable.
 
 An external agent must expose a class with `choose_action(state)` that returns one of the `Action` values from `task02/game.py`. You can also pass one or more Python agent files on launch:
 

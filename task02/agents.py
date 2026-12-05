@@ -1,7 +1,7 @@
 import time
-from collections import deque
+from functools import lru_cache
 
-from game import Action, Direction, create_default_state, Wall
+from game import Action, Base, Direction, Tank, Wall, create_default_state
 
 
 class SearchTimeout(Exception):
@@ -38,6 +38,7 @@ class Agent:
                 try:
                     action = self.choose_action(state)
                 except SearchTimeout:
+                    self.total_nodes += self.nodes_expanded
                     break
                 self.total_nodes += self.nodes_expanded
                 best_action = action
@@ -70,18 +71,43 @@ class MinimaxAgent(Agent):
             + 15 * (own_base.hp - other_base.hp)
         )
 
+    def root_action_preference(self, state, action, child):
+        return 0
+
     def choose_action(self, state):
         self.nodes_expanded = 0
         me = state.current_player
         best_action = None
         best_value = float("-inf")
-        for action in state.get_legal_actions():
-            child = state.apply_action(action)
+        best_preference = float("-inf")
+        for action, child in self._ordered_children(state, me):
+            preference = self.root_action_preference(state, action, child)
             value = self._minimax(child, self.depth - 1, me)
-            if value > best_value:
+            if (value > best_value
+                    or (value == best_value and preference > best_preference)):
                 best_value = value
+                best_preference = preference
                 best_action = action
         return best_action
+
+    def _ordered_children(self, state, me):
+        children = [
+            (action, state.apply_action(action))
+            for action in state.get_legal_actions()
+        ]
+
+        def value(child):
+            if child.is_terminal():
+                return child.utility(me)
+            return self.evaluate(child, me)
+
+        # Search promising moves first; this preserves minimax's result and
+        # gives Alpha-Beta more opportunities to prune.
+        children.sort(
+            key=lambda item: value(item[1]),
+            reverse=state.current_player == me,
+        )
+        return children
 
     def _minimax(self, state, depth, me):
         self.nodes_expanded += 1
@@ -92,9 +118,10 @@ class MinimaxAgent(Agent):
         if depth == 0:
             return self.evaluate(state, me)
 
-        values = []
-        for action in state.get_legal_actions():
-            values.append(self._minimax(state.apply_action(action), depth - 1, me))
+        values = [
+            self._minimax(child, depth - 1, me)
+            for _, child in self._ordered_children(state, me)
+        ]
 
         if state.current_player == me:
             return max(values)          
@@ -109,12 +136,15 @@ class AlphaBetaAgent(MinimaxAgent):
         me = state.current_player
         best_action = None
         best_value = float("-inf")
-        for action in state.get_legal_actions():
-            child = state.apply_action(action)
+        best_preference = float("-inf")
+        for action, child in self._ordered_children(state, me):
+            preference = self.root_action_preference(state, action, child)
             value = self._alphabeta(child, self.depth - 1,
-                                    best_value, float("inf"), me)
-            if value > best_value:
+                                    float("-inf"), float("inf"), me)
+            if (value > best_value
+                    or (value == best_value and preference > best_preference)):
                 best_value = value
+                best_preference = preference
                 best_action = action
         return best_action
 
@@ -129,18 +159,18 @@ class AlphaBetaAgent(MinimaxAgent):
 
         if state.current_player == me:              
             value = float("-inf")
-            for action in state.get_legal_actions():
+            for _, child in self._ordered_children(state, me):
                 value = max(value, self._alphabeta(
-                    state.apply_action(action), depth - 1, alpha, beta, me))
+                    child, depth - 1, alpha, beta, me))
                 alpha = max(alpha, value)
                 if alpha >= beta:
                     break                           
             return value
         else:                                       
             value = float("inf")
-            for action in state.get_legal_actions():
+            for _, child in self._ordered_children(state, me):
                 value = min(value, self._alphabeta(
-                    state.apply_action(action), depth - 1, alpha, beta, me))
+                    child, depth - 1, alpha, beta, me))
                 beta = min(beta, value)
                 if alpha >= beta:
                     break                           
@@ -148,55 +178,74 @@ class AlphaBetaAgent(MinimaxAgent):
 
 
 # ---------- Heuristic ----------
-W_TANK_HP, W_BASE_HP = 25, 15
-W_AIM_TANK, W_AIM_BASE = 8, 9
-W_BULLET_TANK, W_BULLET_BASE = 25, 15
-W_AIM_WALL, W_BULLET_WALL = 7, 12
-W_APPROACH = 1
+W_TANK_HP, W_BASE_HP = 150, 100
+W_AIM_TANK, W_AIM_BASE = 28, 20
+W_BULLET_TANK, W_BULLET_BASE = 150, 100
+W_AIM_WALL, W_BULLET_WALL = 12, 14
+W_APPROACH = 4
+W_TANK_THREAT = 100
 
 
 def first_hit(state, row, col, direction, max_steps):
-    for _ in range(max_steps):
+    target, _ = first_hit_with_distance(
+        state, row, col, direction, max_steps
+    )
+    return target
+
+
+def first_hit_with_distance(state, row, col, direction, max_steps):
+    """Return the first collision target and its distance in cells."""
+    for step in range(1, max_steps + 1):
         row += direction.drow
         col += direction.dcol
         if not state.in_bounds(row, col):
-            return None
+            return None, None
         if (row, col) in state.walls:
-            return state.walls[(row, col)]
+            return state.walls[(row, col)], step
         tank = state.tank_at(row, col)
         if tank is not None:
-            return tank
+            return tank, step
         base = state.base_at(row, col)
         if base is not None:
-            return base
-    return None
+            return base, step
+    return None, None
+
+
+@lru_cache(maxsize=128)
+def _base_distance_field(width, height, base_position, wall_positions):
+    walls = set(wall_positions)
+    distances = {}
+    queue = []
+    base_row, base_col = base_position
+
+    for direction in Direction:
+        cell = (base_row + direction.drow, base_col + direction.dcol)
+        row, col = cell
+        if (0 <= row < height and 0 <= col < width
+                and cell not in walls and cell not in distances):
+            distances[cell] = 0
+            queue.append(cell)
+
+    cursor = 0
+    while cursor < len(queue):
+        row, col = queue[cursor]
+        cursor += 1
+        for direction in Direction:
+            cell = (row + direction.drow, col + direction.dcol)
+            next_row, next_col = cell
+            if (0 <= next_row < height and 0 <= next_col < width
+                    and cell not in walls and cell not in distances):
+                distances[cell] = distances[(row, col)] + 1
+                queue.append(cell)
+    return distances
 
 
 def distance_to_base(state, tank, base):
-    goals = set()
-    for direction in (Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT):
-        row = base.row + direction.drow
-        col = base.col + direction.dcol
-        if state.in_bounds(row, col):
-            goals.add((row, col))
-    start = (tank.row, tank.col)
-    queue = deque([(start, 0)])
-    visited = {start}
-    while queue:
-        (row, col), distance = queue.popleft()
-        if (row, col) in goals:
-            return distance
-        for direction in (Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT):
-            next_row = row + direction.drow
-            next_col = col + direction.dcol
-            next_cell = (next_row, next_col)
-            if next_cell in visited or not state.in_bounds(next_row, next_col):
-                continue
-            if next_cell != start and state.is_blocked(next_row, next_col):
-                continue
-            visited.add(next_cell)
-            queue.append((next_cell, distance + 1))
-    return None
+    distances = _base_distance_field(
+        state.width, state.height, (base.row, base.col),
+        tuple(sorted(state.walls)),
+    )
+    return distances.get((tank.row, tank.col))
 
 
 def wall_blocks_base(wall, row, col, direction, base):
@@ -211,7 +260,67 @@ def wall_blocks_base(wall, row, col, direction, base):
 
 class HeuristicMixin:
     def evaluate(self, state, me):
-        return self._side_score(state, me) - self._side_score(state, 1 - me)
+        return (
+            self._side_score(state, me)
+            - self._side_score(state, 1 - me)
+            + self._bullet_score(state, me)
+            - self._bullet_score(state, 1 - me)
+        )
+
+    def root_action_preference(self, state, action, child):
+        """Resolve equal search values with positional and tactical heuristics."""
+        player = state.current_player
+        own_before, own_after = state.tanks[player], child.tanks[player]
+        # Search value is authoritative. This tie-breaker gives useful
+        # movement, firing lanes and threats a voice when the horizon cannot
+        # distinguish candidate actions yet.
+        preference = self.evaluate(child, player) - self.evaluate(state, player)
+        if self._tank_threatened(child, player):
+            preference -= 60
+
+        if action in {
+            Action.MOVE_UP, Action.MOVE_DOWN,
+            Action.MOVE_LEFT, Action.MOVE_RIGHT,
+        }:
+            if ((own_before.row, own_before.col)
+                    == (own_after.row, own_after.col)):
+                preference -= 25
+
+        if action == Action.FIRE:
+            tank = state.tanks[player]
+            enemy_tank = state.tanks[1 - player]
+            enemy_base = state.bases[1 - player]
+            target = first_hit(
+                state, tank.row, tank.col, tank.direction,
+                max(state.width, state.height)
+            )
+            if target is enemy_tank:
+                preference += 30
+            elif target is enemy_base:
+                preference += 22
+            elif isinstance(target, Wall) and wall_blocks_base(
+                target, tank.row, tank.col, tank.direction, enemy_base
+            ):
+                preference += 16
+            elif target is None or target in (tank, state.bases[player]):
+                preference -= 12
+            else:
+                preference -= 8
+        return preference
+
+    @staticmethod
+    def _tank_threatened(state, player):
+        tank = state.tanks[player]
+        for bullet in state.bullets:
+            if (bullet.owner != player
+                    and first_hit(state, bullet.row, bullet.col,
+                                  bullet.direction, 3) is tank):
+                return True
+        enemy = state.tanks[1 - player]
+        return first_hit(
+            state, enemy.row, enemy.col, enemy.direction,
+            max(state.width, state.height)
+        ) is tank
 
     def _side_score(self, state, p):
         tank, base = state.tanks[p], state.bases[p]
@@ -225,28 +334,78 @@ class HeuristicMixin:
             score += W_AIM_TANK
         elif target is enemy_base:
             score += W_AIM_BASE
+        elif target is tank:
+            score -= W_AIM_TANK
+        elif target is base:
+            score -= W_AIM_BASE
         elif isinstance(target, Wall) and wall_blocks_base(
             target, tank.row, tank.col, tank.direction, enemy_base
         ):
-            score += W_AIM_WALL
+            # Lower-HP walls are closer to being cleared, so breaking a
+            # defensive wall has visible strategic progress before it falls.
+            score += W_AIM_WALL * (4 - target.hp)
 
-        for bl in state.bullets:
-            if bl.owner == p:
-                target = first_hit(state, bl.row, bl.col, bl.direction, 3)
-                if target is enemy_tank:
-                    score += W_BULLET_TANK
-                elif target is enemy_base:
-                    score += W_BULLET_BASE
-                elif isinstance(target, Wall) and wall_blocks_base(
-                    target, bl.row, bl.col, bl.direction, enemy_base
-                ):
-                    score += W_BULLET_WALL
+        enemy_aim = first_hit(
+            state, enemy_tank.row, enemy_tank.col,
+            enemy_tank.direction, max(state.width, state.height)
+        )
+        if enemy_aim is tank:
+            score -= W_TANK_THREAT
+        elif enemy_aim is base:
+            score -= W_AIM_BASE
+
+        # Keep mobile and reward a clear route toward a useful firing position.
+        mobility = sum(
+            not state.is_blocked(tank.row + direction.drow,
+                                 tank.col + direction.dcol)
+            for direction in Direction
+        )
+        score += mobility * 2
 
         distance = distance_to_base(state, tank, enemy_base)
         if distance is None:
             score -= W_APPROACH * (state.width + state.height)
         else:
             score += W_APPROACH * (state.width + state.height - distance)
+        return score
+
+    def _bullet_score(self, state, player):
+        score = 0
+
+        for bullet in state.bullets:
+            # Project persistent bullets along their full ray. The game moves
+            # each bullet three cells per cycle, so distant hits matter too,
+            # but less than an impact in the next cycle.
+            target, distance = first_hit_with_distance(
+                state, bullet.row, bullet.col, bullet.direction,
+                state.width + state.height,
+            )
+            if target is None:
+                continue
+            cycles_to_hit = (distance + 2) // 3
+            urgency = 1 / (1 + 0.5 * (cycles_to_hit - 1))
+
+            shooter = bullet.owner
+            shooter_sign = 1 if shooter == player else -1
+            if isinstance(target, Tank):
+                damage_value = W_BULLET_TANK * (1.5 if target.hp == 1 else 1)
+                impact_sign = 1 if target.owner != shooter else -1
+                score += shooter_sign * impact_sign * damage_value * urgency
+            elif isinstance(target, Base):
+                damage_value = W_BULLET_BASE
+                impact_sign = 1 if target.owner != shooter else -1
+                score += shooter_sign * impact_sign * damage_value * urgency
+            elif isinstance(target, Wall):
+                shooter_target_base = state.bases[1 - shooter]
+                if wall_blocks_base(
+                    target, bullet.row, bullet.col,
+                    bullet.direction, shooter_target_base
+                ):
+                    score += (shooter_sign * W_BULLET_WALL
+                              * (4 - target.hp) * urgency)
+            else:
+                continue
+
         return score
 
 
