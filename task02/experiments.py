@@ -117,7 +117,7 @@ def head_to_head(depth=3):
 
 class RandomAgent(Agent):
     def __init__(self, seed=0):
-        super().__init__("Random", 0)
+        super().__init__("Random", 1)
         self.rng = random.Random(seed)
 
     def choose_action(self, state):

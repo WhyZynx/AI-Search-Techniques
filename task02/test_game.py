@@ -3,6 +3,7 @@ from agents import (AlphaBetaAgent, HeuristicAlphaBetaAgent,
                     HeuristicMinimaxAgent, MinimaxAgent, first_hit)
 from game import (Action, Base, Bullet, Direction, GameState, Tank, Wall)
 from game import create_default_state
+from experiments import RandomAgent
 
 
 def make_state(walls=(), t0=(6, 4), t1=(2, 4)):
@@ -17,6 +18,12 @@ def fire_cycle(s):
 
 
 class TestGame(unittest.TestCase):
+    def test_random_agent_initializes_and_returns_legal_action(self):
+        state = create_default_state()
+
+        self.assertIn(RandomAgent(seed=0).choose_action(state),
+                      state.get_legal_actions())
+
     def test_alpha_beta_matches_minimax_and_prunes_nodes(self):
         state = create_default_state()
         pairs = [
