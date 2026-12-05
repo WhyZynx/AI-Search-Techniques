@@ -107,7 +107,6 @@ class SATExperiment:
         return result
 
     def run_multiple_tests(self, verbose: bool = True) -> List[Result]:
-        """Lặp run_single_test cho từng N trong n_values."""
         self.results = []
         for n in self.n_values:
             res = self.run_single_test(n)

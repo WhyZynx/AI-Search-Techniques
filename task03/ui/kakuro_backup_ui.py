@@ -112,7 +112,6 @@ def draw_board():
                 values = domains.get((row, col), [])
 
                 if len(values) == 1:
-                    # Domain chỉ còn 1 số
                     text = font.render(
                         str(values[0]), True, TEXT
                     )

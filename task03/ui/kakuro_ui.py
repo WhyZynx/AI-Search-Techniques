@@ -59,7 +59,6 @@ RED = (245, 205, 205)
 
 
 class KakuroApp:
-    """PyGame interface and interaction state for the Kakuro CSP solver."""
 
     def __init__(self):
         pygame.init()

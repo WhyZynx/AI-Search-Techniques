@@ -71,11 +71,7 @@ BULLET_CELL_MS = 65
 impact_effects = []
 IMPACT_DURATION = 350
 
-# ---------------------------------------------------------------
-# Logic classes (tách khỏi phần vẽ)
-# ---------------------------------------------------------------
 class AgentManager:
-    """Quản lý danh sách thuật toán và lựa chọn của P0, P1."""
 
     def __init__(self, default="Heuristic Alpha-Beta"):
         self.names = list(AGENT_REGISTRY)
@@ -102,12 +98,11 @@ class AgentManager:
         cls = AGENT_REGISTRY[self.name(player)]
         try:
             return cls(depth=depth)
-        except TypeError:          # thuật toán ngoài không nhận tham số depth
+        except TypeError:
             return cls()
 
 
 class AnimationManager:
-    """Quản lý thời điểm bắt đầu hiệu ứng đạn."""
 
     def __init__(self):
         self.started = 0
@@ -123,7 +118,6 @@ class AnimationManager:
 
 
 class GameController:
-    """Quản lý trạng thái game, lượt chơi và chế độ tự chạy."""
 
     def __init__(self, agents, animations):
         self.agents = agents
@@ -200,7 +194,7 @@ agents = AgentManager()
 anim = AnimationManager()
 game = GameController(agents, anim)
 
-for _path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
+for _path in sys.argv[1:]:
     agents.load_file(_path)
 
 board_card = pygame.Rect(24, 102, 520, 566)
@@ -214,9 +208,6 @@ buttons = {
 }
 
 
-# ---------------------------------------------------------------
-# Drawing
-# ---------------------------------------------------------------
 def draw_text(text, x, y, color=TEXT, used_font=font):
     image = used_font.render(str(text), True, color)
     screen.blit(image, (x, y))
@@ -462,10 +453,6 @@ def draw_bullet_at(owner, direction, row, col):
 
 
 def draw_impact_effect(row, col, progress):
-    """
-    Draw a fading impact effect.
-    progress: 0.0 -> 1.0
-    """
 
     if progress >= 1:
         return
@@ -606,9 +593,6 @@ def draw_game():
     pygame.display.flip()
 
 
-# ---------------------------------------------------------------
-# Input
-# ---------------------------------------------------------------
 def load_agent_dialog():
     import tkinter as tk
     from tkinter import filedialog

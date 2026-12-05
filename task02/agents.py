@@ -5,7 +5,7 @@ from game import Action, Base, Direction, Tank, Wall, create_default_state
 
 
 class SearchTimeout(Exception):
-    """Raised when a depth-limited search exceeds its move budget."""
+    pass
 
 
 class Agent:
@@ -15,15 +15,14 @@ class Agent:
         self.name = name
         self.depth = depth              
         self.nodes_expanded = 0
-        self.deadline = None          # thêm
-        self.completed_depth = 0      # thêm
-        self.total_nodes = 0          # thêm
+        self.deadline = None
+        self.completed_depth = 0
+        self.total_nodes = 0
 
     def choose_action(self, state):
         raise NotImplementedError
 
     def iterative_deepening(self, state, time_budget):
-        """Return the best action from the deepest fully completed search."""
         if time_budget <= 0:
             raise ValueError("time_budget must be positive")
         original_depth = self.depth
@@ -101,8 +100,6 @@ class MinimaxAgent(Agent):
                 return child.utility(me)
             return self.evaluate(child, me)
 
-        # Search promising moves first; this preserves minimax's result and
-        # gives Alpha-Beta more opportunities to prune.
         children.sort(
             key=lambda item: value(item[1]),
             reverse=state.current_player == me,
@@ -177,7 +174,6 @@ class AlphaBetaAgent(MinimaxAgent):
             return value
 
 
-# ---------- Heuristic ----------
 W_TANK_HP, W_BASE_HP = 150, 100
 W_AIM_TANK, W_AIM_BASE = 28, 20
 W_BULLET_TANK, W_BULLET_BASE = 150, 100
@@ -194,7 +190,6 @@ def first_hit(state, row, col, direction, max_steps):
 
 
 def first_hit_with_distance(state, row, col, direction, max_steps):
-    """Return the first collision target and its distance in cells."""
     for step in range(1, max_steps + 1):
         row += direction.drow
         col += direction.dcol
@@ -268,12 +263,8 @@ class HeuristicMixin:
         )
 
     def root_action_preference(self, state, action, child):
-        """Resolve equal search values with positional and tactical heuristics."""
         player = state.current_player
         own_before, own_after = state.tanks[player], child.tanks[player]
-        # Search value is authoritative. This tie-breaker gives useful
-        # movement, firing lanes and threats a voice when the horizon cannot
-        # distinguish candidate actions yet.
         preference = self.evaluate(child, player) - self.evaluate(state, player)
         if self._tank_threatened(child, player):
             preference -= 60
@@ -341,8 +332,6 @@ class HeuristicMixin:
         elif isinstance(target, Wall) and wall_blocks_base(
             target, tank.row, tank.col, tank.direction, enemy_base
         ):
-            # Lower-HP walls are closer to being cleared, so breaking a
-            # defensive wall has visible strategic progress before it falls.
             score += W_AIM_WALL * (4 - target.hp)
 
         enemy_aim = first_hit(
@@ -354,7 +343,6 @@ class HeuristicMixin:
         elif enemy_aim is base:
             score -= W_AIM_BASE
 
-        # Keep mobile and reward a clear route toward a useful firing position.
         mobility = sum(
             not state.is_blocked(tank.row + direction.drow,
                                  tank.col + direction.dcol)
@@ -373,9 +361,6 @@ class HeuristicMixin:
         score = 0
 
         for bullet in state.bullets:
-            # Project persistent bullets along their full ray. The game moves
-            # each bullet three cells per cycle, so distant hits matter too,
-            # but less than an impact in the next cycle.
             target, distance = first_hit_with_distance(
                 state, bullet.row, bullet.col, bullet.direction,
                 state.width + state.height,

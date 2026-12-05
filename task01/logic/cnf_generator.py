@@ -27,7 +27,6 @@ class CNFGenerator:
         return clauses
 
     def generate_column_constraints(self) -> List[Clause]:
-        """Mỗi cột có đúng một quân hậu."""
         clauses: List[Clause] = []
         for j in range(self.n):
             group = [self.logic.get_variable_id(i, j) for i in range(self.n)]
@@ -60,7 +59,5 @@ class CNFGenerator:
 
     @staticmethod
     def expected_clause_count(n: int) -> int:
-        # Exactly-one constraints for every row and column, plus one
-        # at-most-one clause for every attacking diagonal pair.
         diagonal_pairs = n * (n - 1) * (2 * n - 1) // 3
         return 2 * n * (1 + comb(n, 2)) + diagonal_pairs

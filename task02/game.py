@@ -14,7 +14,6 @@ class Action(Enum):
 
 
 class Direction(Enum):
-    # Giá trị là (drow, dcol): độ thay đổi hàng và cột khi đi 1 ô
     UP = (-1, 0)
     DOWN = (1, 0)
     LEFT = (0, -1)
@@ -42,7 +41,7 @@ class Tank:
     row: int
     col: int
     direction: Direction
-    owner: int          # 0 hoặc 1
+    owner: int
     hp: int = 6
 
     def is_alive(self):
@@ -72,7 +71,7 @@ class Bullet:
     row: int
     col: int
     direction: Direction
-    owner: int          # đạn của ai bắn
+    owner: int
 
 
 class GameState:
@@ -80,12 +79,12 @@ class GameState:
                  bullets=None, current_player=0):
         self.width = width
         self.height = height
-        self.tanks = tanks              # list 2 Tank, chỉ số = owner
-        self.bases = bases              # list 2 Base, chỉ số = owner
-        self.walls = walls              # dict {(row, col): Wall}
+        self.tanks = tanks
+        self.bases = bases
+        self.walls = walls
         self.bullets = bullets if bullets is not None else []
-        self.current_player = current_player   # ai đang đến lượt (0 hoặc 1)
-        self.last_bullet_paths = []     # dữ liệu hiệu ứng đạn bay cho UI
+        self.current_player = current_player
+        self.last_bullet_paths = []
 
     def copy(self):
         return GameState(
@@ -114,7 +113,6 @@ class GameState:
         return None
 
     def is_blocked(self, row, col):
-        # Ô mà tank KHÔNG thể đi vào
         return (not self.in_bounds(row, col)
                 or (row, col) in self.walls
                 or self.tank_at(row, col) is not None
@@ -136,7 +134,6 @@ class GameState:
         return "\n".join(" ".join(row) for row in grid)
 
     def get_legal_actions(self):
-        # FIRE đứng đầu để Alpha-Beta xét nhánh tốt trước
         return [Action.FIRE, Action.MOVE_UP, Action.MOVE_DOWN,
                 Action.MOVE_LEFT, Action.MOVE_RIGHT, Action.STAY]
 
@@ -148,9 +145,6 @@ class GameState:
         )
         if not new_state.is_terminal():
             new_state._do_action(action)
-            # A tank can move into a bullet's current cell before the next
-            # bullet phase. Resolve that collision now so it cannot slip
-            # through the tank when bullets advance later in the cycle.
             if action in MOVE_TO_DIRECTION:
                 collision_paths.extend(
                     new_state._resolve_bullet_tank_collisions(
@@ -169,7 +163,6 @@ class GameState:
         return new_state
 
     def _do_action(self, action):
-        # Thực hiện hành động của người chơi đang đến lượt (sửa trực tiếp state này)
         tank = self.tanks[self.current_player]
         if not tank.is_alive():
             return
@@ -183,7 +176,7 @@ class GameState:
             return
 
         direction = MOVE_TO_DIRECTION[action]
-        tank.direction = direction          # luôn quay theo hướng muốn đi
+        tank.direction = direction
         new_row = tank.row + direction.drow
         new_col = tank.col + direction.dcol
         if not self.is_blocked(new_row, new_col):
@@ -191,7 +184,6 @@ class GameState:
             tank.col = new_col
 
     def _bullet_target(self, row, col):
-        """Xác định đối tượng mà viên đạn va chạm."""
         if not self.in_bounds(row, col):
             return "out"
 
@@ -209,7 +201,6 @@ class GameState:
         return None
 
     def _resolve_bullet_tank_collisions(self, candidates=None):
-        """Resolve bullets already occupying a tank's cell."""
         candidates = list(self.bullets if candidates is None else candidates)
         active_ids = {id(bullet) for bullet in self.bullets}
         hit_ids = set()
@@ -220,9 +211,6 @@ class GameState:
             if id(bullet) not in active_ids:
                 continue
             tank = self.tank_at(bullet.row, bullet.col)
-            # A newly fired bullet is created on the firing tank's cell; it
-            # leaves that cell during the next bullet phase and cannot hit
-            # its shooter at launch.
             if tank is None or tank.owner == bullet.owner:
                 continue
             hit_ids.add(id(bullet))
@@ -249,7 +237,6 @@ class GameState:
         return paths
 
     def _move_bullets(self, prior_paths=None):
-        """Advance all bullets cell by cell, resolving each cycle step together."""
         paths = list(prior_paths or [])
         records = [{
             "bullet": bullet,
@@ -259,8 +246,6 @@ class GameState:
             "impact": None,
         } for bullet in self.bullets]
 
-        # All bullets advance one cell, then collisions and damage resolve
-        # before any bullet advances to the next cell in this game cycle.
         for _ in range(3):
             damage = {}
             for record in records:
@@ -303,8 +288,6 @@ class GameState:
                 elif kind == "base":
                     self.bases[key].hp -= amount
 
-            # The round ends immediately after this cell step if an entity
-            # has been destroyed. Hits in the same step resolve together.
             if self.is_terminal():
                 break
 
@@ -323,7 +306,6 @@ class GameState:
         self.last_bullet_paths = paths
         
     def _is_defeated(self, player):
-        # Người chơi thua nếu tank HOẶC base của mình bị phá
         return (not self.tanks[player].is_alive()
                 or not self.bases[player].is_alive())
 
@@ -331,7 +313,6 @@ class GameState:
         return self._is_defeated(0) or self._is_defeated(1)
 
     def winner(self):
-        # 0 hoặc 1 nếu có người thắng, None nếu chưa kết thúc hoặc hòa
         defeated0 = self._is_defeated(0)
         defeated1 = self._is_defeated(1)
         if defeated0 and not defeated1:
@@ -341,15 +322,13 @@ class GameState:
         return None
 
     def utility(self, player):
-        # Giá trị của trạng thái cuối từ góc nhìn của `player`
         w = self.winner()
         if w is None:
-            return 0                        # hòa
+            return 0
         return WIN_SCORE if w == player else -WIN_SCORE
 
 
 def create_default_state():
-    # Bản đồ 9x9. Người chơi 0 ở dưới, người chơi 1 ở trên.
     tanks = [
         Tank(row=6, col=4, direction=Direction.UP, owner=0),
         Tank(row=2, col=4, direction=Direction.DOWN, owner=1),
@@ -369,14 +348,12 @@ if __name__ == "__main__":
     s = create_default_state()
     print(s.is_terminal(), s.winner())
 
-    # Cho tank 1 còn 1 máu rồi bắn trúng
     s.tanks[1].hp = 1
     t = s.apply_action(Action.FIRE).apply_action(Action.STAY)
     print(t.is_terminal())
     t = t.apply_action(Action.STAY).apply_action(Action.STAY)
     print(t.is_terminal(), t.winner(), t.utility(0), t.utility(1))
 
-    # Cả hai tank cùng bị phá: hòa
     d = create_default_state()
     d.tanks[0].hp = 0
     d.tanks[1].hp = 0
