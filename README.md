@@ -93,16 +93,12 @@ The experiment compares Minimax, Alpha-Beta, Heuristic Minimax, and Heuristic Al
 
 ## Task 3 — Kakuro CSP
 
-The model represents every white square as a variable with domain `{1, ..., 9}`. Each across/down run has a target sum and an all-different constraint. The solver combines constraint propagation, MRV with degree tie-breaking, least-constraining-value ordering, and backtracking. The included UI contains the more complex 9×9 puzzle from the assignment and displays domains, propagation, choices, and backtracking events.
+The model represents every white square as a variable with domain `{1, ..., 9}`. Each across/down run has a target sum and an all-different constraint. The solver combines constraint propagation, MRV with degree tie-breaking, least-constraining-value ordering, and backtracking. The `KakuroApp` UI class displays domains and the solver trace for the assignment puzzle, the 5×5 example, and a small backtracking demo.
 
 ```bash
 python task03/ui/kakuro_ui.py
 ```
 
-Click **Solve**, toggle **Domains** to display candidate values, and use **Next** / **Previous** or the left/right arrow keys to inspect the recorded search trace. Click a white cell to inspect its current domain.
+Click **Solve**, toggle **Domains** to display candidate values, and use **Next** / **Previous** or the left/right arrow keys to inspect the recorded search trace. The puzzle selector cycles through the assignment's 9×9 board, the 5×5 example puzzle, and a small backtracking demo. Click a white cell to inspect its current domain.
 
 The model and solver can also be used independently by passing a grid to `KakuroModel` and calling `solve(model)` from `task03.solver.backtracking`.
-
-## Submission checklist
-
-The assignment asks each group member to submit a ZIP containing the named project folder, source subfolders, `README.md`, `requirements.txt`, `report.pdf`, and `demo.txt` with the demo URL. Preserve notebook cell outputs if notebooks are added. Check the course instructions for the exact group/student folder name and deadline.
