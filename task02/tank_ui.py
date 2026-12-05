@@ -10,8 +10,8 @@ from agents import AGENT_REGISTRY, load_external_agents
 pygame.init()
 
 WIDTH, HEIGHT = 1120, 740
-CELL = 52
-BOARD_X, BOARD_Y = 56, 153
+CELL = 44
+BOARD_X, BOARD_Y = 44, 153
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("Tank Battle")
@@ -38,8 +38,7 @@ section_font = pygame.font.SysFont("segoeui", 17, bold=True)
 
 ASSET_DIR = Path(__file__).with_name("assets")
 ASSET_FILES = (
-    "grass.png", "wall.png", "goal.png", "box.png", "brown_box.png",
-    "blue_box.png", "pink_box.png", "duck_front.png", "duck_back.png",
+    "grass.png", "wall.png", "goal.png", "duck_front.png", "duck_back.png",
     "duck_left.png", "duck_right.png", "duck2_front.png", "duck2_back.png",
     "duck2_left.png", "duck2_right.png",
 )
@@ -254,7 +253,7 @@ def draw_hp_bar(x, y, width, hp, maximum, color):
 def draw_board():
     state = game.state
     draw_text("BATTLEFIELD", 42, 118, TEXT, section_font)
-    draw_text("9 × 9", 477, 120, MUTED, tiny)
+    draw_text(f"{state.width} × {state.height}", 466, 120, MUTED, tiny)
     for col in range(state.width):
         label = tiny.render(str(col), True, MUTED)
         screen.blit(label, label.get_rect(center=(BOARD_X + col * CELL + CELL // 2, BOARD_Y - 9)))
@@ -273,11 +272,6 @@ def draw_board():
         rect = cell_rect(wall.row, wall.col).inflate(-3, -3)
         if not draw_sprite("wall.png", rect):
             pygame.draw.rect(screen, WALL_COLOR, rect, border_radius=7)
-        badge = pygame.Rect(rect.right - 18, rect.bottom - 18, 17, 17)
-        if not draw_sprite("box.png" if wall.hp == 3 else "brown_box.png", badge):
-            pygame.draw.rect(screen, (64, 84, 61), badge, border_radius=4)
-        label = tiny.render(str(wall.hp), True, TEXT)
-        screen.blit(label, label.get_rect(center=badge.center))
 
     for base in state.bases:
         if not base.is_alive():
@@ -296,27 +290,22 @@ def draw_board():
             continue
         rect = cell_rect(tank.row, tank.col)
         color = P0_COLOR if tank.owner == 0 else P1_COLOR
-        pygame.draw.circle(screen, color, rect.center, 24, 2)
         name = tank_sprites[tank.owner][tank.direction]
         if not draw_sprite(name, rect.inflate(-4, -4)):
             pygame.draw.circle(screen, color, rect.center, 18)
-        badge = pygame.Rect(rect.x + 1, rect.y + 1, 15, 15)
-        pygame.draw.circle(screen, color, badge.center, 8)
-        label = tiny.render(str(tank.owner), True, (255, 255, 255))
-        screen.blit(label, label.get_rect(center=badge.center))
 
     draw_bullets()
     update_impact_effects()
-    draw_sprite("duck_front.png", pygame.Rect(40, 622, 22, 22))
-    draw_text("P0", 66, 626, MUTED, tiny)
-    draw_sprite("duck2_front.png", pygame.Rect(115, 622, 22, 22))
-    draw_text("P1", 141, 626, MUTED, tiny)
-    draw_sprite("wall.png", pygame.Rect(193, 622, 22, 22))
-    draw_text("Wall", 219, 626, MUTED, tiny)
-    draw_sprite("goal.png", pygame.Rect(277, 622, 22, 22))
-    draw_text("Base", 303, 626, MUTED, tiny)
-    pygame.draw.circle(screen, GOLD, (382, 633), 5)
-    draw_text("Bullet", 393, 626, MUTED, tiny)
+    draw_sprite("duck_front.png", pygame.Rect(40, 644, 22, 22))
+    draw_text("P0", 66, 648, MUTED, tiny)
+    draw_sprite("duck2_front.png", pygame.Rect(115, 644, 22, 22))
+    draw_text("P1", 141, 648, MUTED, tiny)
+    draw_sprite("wall.png", pygame.Rect(193, 644, 22, 22))
+    draw_text("Wall", 219, 648, MUTED, tiny)
+    draw_sprite("goal.png", pygame.Rect(277, 644, 22, 22))
+    draw_text("Base", 303, 648, MUTED, tiny)
+    pygame.draw.circle(screen, GOLD, (382, 655), 5)
+    draw_text("Bullet", 393, 648, MUTED, tiny)
 
 
 def draw_bullets():
@@ -516,7 +505,7 @@ def draw_player_card(player, x, y, width):
     pygame.draw.rect(screen, CARD_ALT, rect, border_radius=12)
     pygame.draw.rect(screen, color if state.current_player == player else BORDER, rect, 2, border_radius=12)
     draw_text(f"PLAYER {player}", x + 14, y + 10, color, section_font)
-    icon = "blue_box.png" if player == 0 else "pink_box.png"
+    icon = "duck_front.png" if player == 0 else "duck2_front.png"
     draw_sprite(icon, pygame.Rect(x + width - 37, y + 3, 28, 28))
     draw_text(f"Tank  {max(0, tank.hp)}/6", x + 14, y + 37, TEXT, tiny)
     draw_hp_bar(x + 100, y + 43, width - 114, tank.hp, 6, color)
@@ -575,7 +564,7 @@ def draw_panel():
     draw_button(buttons["RESET"], "RESET")
     draw_text("LAST MOVE", 582, 515, MUTED, tiny)
     draw_text(fit_text(game.last_action, small, 470), 582, 537, TEXT, small)
-    draw_text("←/→ step · Q/E agents · N move · P play · R reset · L load", 582, 625, MUTED, tiny)
+    draw_text("←/→ step · Q/E agents · N move · SPACE play · R reset · ESC quit", 582, 625, MUTED, tiny)
 
 
 def draw_game():
@@ -629,7 +618,10 @@ def handle_click(position):
 
 
 def handle_key(key):
-    if key == pygame.K_LEFT:
+    global running
+    if key == pygame.K_ESCAPE:
+        running = False
+    elif key == pygame.K_LEFT:
         game.previous_step()
     elif key == pygame.K_RIGHT:
         game.next_step()
@@ -641,7 +633,7 @@ def handle_key(key):
         handle_click(buttons["P1"].center)
     elif key == pygame.K_n:
         handle_click(buttons["NEXT"].center)
-    elif key == pygame.K_p:
+    elif key in (pygame.K_SPACE, pygame.K_p):
         handle_click(buttons["PLAY"].center)
     elif key == pygame.K_l:
         load_agent_dialog()
