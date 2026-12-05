@@ -144,7 +144,7 @@ def depth_in_budget(budget=0.05, n_scenarios=10):
              "max_depth_completed", "time_s", "nodes", "action"])
     print(f"Depth reached within {budget}s/move:")
     for cls in CONFIGS:
-        agent, rows, depths = cls(1), [], []
+        agent, rows, depths = cls(10), [], []
         for i, s in enumerate(scenarios):
             start = time.perf_counter()
             action = agent.iterative_deepening(s, budget)

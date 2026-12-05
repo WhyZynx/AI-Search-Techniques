@@ -1,8 +1,3 @@
-from pathlib import Path
-
-import pygame
-
-from game import Action, Direction, create_default_state
 import sys
 from pathlib import Path
 
@@ -50,6 +45,7 @@ ASSET_FILES = (
 )
 sprites = {}
 scaled_sprites = {}
+bullet_sprite_cache = {}
 for filename in ASSET_FILES:
     try:
         sprites[filename] = pygame.image.load(str(ASSET_DIR / filename)).convert_alpha()
@@ -71,13 +67,16 @@ tank_sprites = {
     },
 }
 
+BULLET_CELL_MS = 65
+impact_effects = []
+IMPACT_DURATION = 350
 
-BULLET_CELL_MS = 90
-
-BULLET_CELL_MS = 90
-
-
+# ---------------------------------------------------------------
+# Logic classes (tách khỏi phần vẽ)
+# ---------------------------------------------------------------
 class AgentManager:
+    """Quản lý danh sách thuật toán và lựa chọn của P0, P1."""
+
     def __init__(self, default="Heuristic Alpha-Beta"):
         self.names = list(AGENT_REGISTRY)
         start = self.names.index(default) if default in self.names else 0
@@ -86,7 +85,8 @@ class AgentManager:
     def refresh(self):
         current = [self.name(0), self.name(1)]
         self.names = list(AGENT_REGISTRY)
-        self.selected = [self.names.index(n) if n in self.names else 0 for n in current]
+        self.selected = [self.names.index(n) if n in self.names else 0
+                         for n in current]
 
     def name(self, player):
         return self.names[self.selected[player]]
@@ -107,6 +107,8 @@ class AgentManager:
 
 
 class AnimationManager:
+    """Quản lý thời điểm bắt đầu hiệu ứng đạn."""
+
     def __init__(self):
         self.started = 0
 
@@ -118,10 +120,11 @@ class AnimationManager:
 
     def reset(self):
         self.started = 0
-        # nếu sau này thêm impact_effects / bullet_animation_events thì xóa ở đây
 
 
 class GameController:
+    """Quản lý trạng thái game, lượt chơi và chế độ tự chạy."""
+
     def __init__(self, agents, animations):
         self.agents = agents
         self.animations = animations
@@ -132,6 +135,8 @@ class GameController:
 
     def reset(self):
         self.state = create_default_state()
+        self.history = [self.state]
+        self.history_index = 0
         self.auto_play = False
         self.turn_count = 0
         self.last_action = "No moves yet"
@@ -148,10 +153,14 @@ class GameController:
         agent = self.agents.create(player, self.search_depth)
         action = agent.choose_action(self.state)
         if action not in self.state.get_legal_actions():
-            self.last_action = f"Player {player} · invalid action from {self.agents.name(player)}"
+            self.last_action = (f"Player {player} · invalid action from "
+                                f"{self.agents.name(player)}")
             self.auto_play = False
             return
         self.state = self.state.apply_action(action)
+        del self.history[self.history_index + 1:]
+        self.history.append(self.state)
+        self.history_index += 1
         self.animations.start()
         self.last_action = f"Player {player} · {action.name.replace('_', ' ').title()}"
         self.turn_count += 1
@@ -165,13 +174,34 @@ class GameController:
             self.step()
             self.last_step_time = pygame.time.get_ticks()
 
+    def previous_step(self):
+        self.auto_play = False
+        if self.history_index == 0:
+            return
+        self.history_index -= 1
+        self.state = self.history[self.history_index]
+        self.turn_count = self.history_index
+        self.last_action = "Previous move"
+        self.animations.start()
+
+    def next_step(self):
+        self.auto_play = False
+        if self.history_index < len(self.history) - 1:
+            self.history_index += 1
+            self.state = self.history[self.history_index]
+            self.turn_count = self.history_index
+            self.last_action = "Next move"
+            self.animations.start()
+        else:
+            self.step()
+
 
 agents = AgentManager()
 anim = AnimationManager()
 game = GameController(agents, anim)
 
-for path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
-    agents.load_file(path)
+for _path in sys.argv[1:]:          # python tank_ui.py file_agent_ngoai.py
+    agents.load_file(_path)
 
 board_card = pygame.Rect(24, 102, 520, 566)
 panel_card = pygame.Rect(560, 102, 536, 566)
@@ -184,6 +214,9 @@ buttons = {
 }
 
 
+# ---------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------
 def draw_text(text, x, y, color=TEXT, used_font=font):
     image = used_font.render(str(text), True, color)
     screen.blit(image, (x, y))
@@ -228,6 +261,7 @@ def draw_hp_bar(x, y, width, hp, maximum, color):
 
 
 def draw_board():
+    state = game.state
     draw_text("BATTLEFIELD", 42, 118, TEXT, section_font)
     draw_text("9 × 9", 477, 120, MUTED, tiny)
     for col in range(state.width):
@@ -281,6 +315,7 @@ def draw_board():
         screen.blit(label, label.get_rect(center=badge.center))
 
     draw_bullets()
+    update_impact_effects()
     draw_sprite("duck_front.png", pygame.Rect(40, 622, 22, 22))
     draw_text("P0", 66, 626, MUTED, tiny)
     draw_sprite("duck2_front.png", pygame.Rect(115, 622, 22, 22))
@@ -294,14 +329,24 @@ def draw_board():
 
 
 def draw_bullets():
-    now = pygame.time.get_ticks()
-    elapsed = now - bullet_animation_started
+    state = game.state
+    elapsed = anim.elapsed()
     moving_bullets = set()
     active_paths = []
-    for event in state.last_bullet_paths:
+    for event in getattr(state, "last_bullet_paths", []):
         path = event["path"]
         duration = len(path) * BULLET_CELL_MS
-        if not path or elapsed >= duration:
+        if not path:
+            continue
+        if event["hit"] and event["impact"] is not None:
+            impact = event["impact"]
+            if (impact["type"] != "boundary"
+                    and 0 <= impact["row"] < state.height
+                    and 0 <= impact["col"] < state.width
+                    and duration <= elapsed < duration + IMPACT_DURATION):
+                progress = (elapsed - duration) / IMPACT_DURATION
+                draw_impact_effect(impact["row"], impact["col"], progress)
+        if elapsed >= duration:
             continue
         active_paths.append((event, path, elapsed / BULLET_CELL_MS))
         if event["survived"]:
@@ -318,23 +363,166 @@ def draw_bullets():
 
     for event, path, progress in active_paths:
         start_row, start_col = event["start"]
-        step = min(progress, len(path))
+
+        visible_steps = len(path)
+
+        if visible_steps == 0:
+            continue
+
+        step = min(progress, visible_steps)
+
         row = start_row + event["direction"].drow * step
         col = start_col + event["direction"].dcol * step
-        draw_bullet_at(event["owner"], event["direction"], row, col)
+
+        draw_bullet_at(
+            event["owner"],
+            event["direction"],
+            row,
+            col
+        )
+
+
+def update_impact_effects():
+    global impact_effects
+
+    now = pygame.time.get_ticks()
+
+    impact_effects = [
+        effect for effect in impact_effects
+        if now - effect["start_time"] < IMPACT_DURATION
+    ]
+
+    for effect in impact_effects:
+
+        elapsed = now - effect["start_time"]
+
+        if elapsed < 0:
+            continue
+
+        progress = elapsed / IMPACT_DURATION
+        progress = min(progress, 1.0)
+
+        draw_impact_effect(
+            effect["row"],
+            effect["col"],
+            progress
+        )
 
 
 def draw_bullet_at(owner, direction, row, col):
     cx = round(BOARD_X + col * CELL + CELL // 2)
     cy = round(BOARD_Y + row * CELL + CELL // 2)
     color = P0_COLOR if owner == 0 else P1_COLOR
-    tail = (round(cx - direction.dcol * 9), round(cy - direction.drow * 9))
-    pygame.draw.line(screen, color, tail, (cx, cy), 4)
-    pygame.draw.circle(screen, GOLD, (cx, cy), 5)
-    pygame.draw.circle(screen, (255, 255, 255), (cx - 1, cy - 1), 2)
+    trail_size = (5, 3) if direction in (Direction.UP, Direction.DOWN) else (3, 5)
+    for distance, trail_color in ((8, GOLD), (14, color)):
+        trail_center = (
+            round(cx - direction.dcol * distance),
+            round(cy - direction.drow * distance),
+        )
+        trail_rect = pygame.Rect(0, 0, *trail_size)
+        trail_rect.center = trail_center
+        pygame.draw.rect(screen, trail_color, trail_rect)
 
+    key = (owner, direction)
+    if key not in bullet_sprite_cache:
+        pixel = 2
+        pattern = (
+            "..L..",
+            ".#G#.",
+            "#GTG#",
+            ".#G#.",
+            "..#..",
+            ".....",
+            ".....",
+        )
+        palette = {
+            "#": (53, 48, 40),
+            "G": (204, 132, 45),
+            "T": (250, 199, 78),
+            "L": (255, 245, 200),
+        }
+        image = pygame.Surface((5 * pixel, len(pattern) * pixel), pygame.SRCALPHA)
+        for y, line in enumerate(pattern):
+            for x, symbol in enumerate(line):
+                if symbol != ".":
+                    pygame.draw.rect(
+                        image, palette[symbol],
+                        (x * pixel, y * pixel, pixel, pixel),
+                    )
+        rotation = {
+            Direction.UP: 0,
+            Direction.RIGHT: -90,
+            Direction.DOWN: 180,
+            Direction.LEFT: 90,
+        }[direction]
+        bullet_sprite_cache[key] = pygame.transform.rotate(image, rotation)
+
+    image = bullet_sprite_cache[key]
+    screen.blit(image, image.get_rect(center=(cx, cy)))
+
+
+def draw_impact_effect(row, col, progress):
+    """
+    Draw a fading impact effect.
+    progress: 0.0 -> 1.0
+    """
+
+    if progress >= 1:
+        return
+
+    cx = int(BOARD_X + col * CELL + CELL // 2)
+    cy = int(BOARD_Y + row * CELL + CELL // 2)
+
+    radius = int(5 + progress * 25)
+    alpha = int(255 * (1 - progress))
+    effect_surface = pygame.Surface(
+        (CELL, CELL), pygame.SRCALPHA
+    )
+    center = (CELL // 2, CELL // 2)
+
+    pygame.draw.circle(
+        effect_surface,
+        (255, 190, 60, alpha),
+        center,
+        radius,
+        3
+    )
+    pygame.draw.circle(
+        effect_surface,
+        (255, 245, 190, alpha),
+        center,
+        max(1, int(8 * (1 - progress)))
+    )
+
+    for angle in range(0, 360, 45):
+        import math
+
+        rad = math.radians(angle)
+
+        inner = radius * 0.5
+        outer = radius + 7
+
+        x1 = center[0] + int(math.cos(rad) * inner)
+        y1 = center[1] + int(math.sin(rad) * inner)
+
+        x2 = center[0] + int(math.cos(rad) * outer)
+        y2 = center[1] + int(math.sin(rad) * outer)
+
+        pygame.draw.line(
+            effect_surface,
+            (255, 150, 40, alpha),
+            (x1, y1),
+            (x2, y2),
+            2
+        )
+
+    screen.blit(
+        effect_surface,
+        (cx - CELL // 2, cy - CELL // 2)
+    )
 
 def draw_player_card(player, x, y, width):
+    state = game.state
     color = P0_COLOR if player == 0 else P1_COLOR
     tank, base = state.tanks[player], state.bases[player]
     rect = pygame.Rect(x, y, width, 106)
@@ -364,17 +552,14 @@ def draw_button(rect, label, active=False, disabled=False):
     screen.blit(image, image.get_rect(center=rect.center))
 
 
-def game_finished():
-    return state.is_terminal() or turn_count >= max_actions
-
-
 def draw_panel():
+    state = game.state
     draw_text("MATCH", 582, 118, TEXT, section_font)
     if state.is_terminal():
         winner = state.winner()
         status = f"Player {winner} wins" if winner is not None else "Draw"
         accent = P0_COLOR if winner == 0 else P1_COLOR if winner == 1 else GOLD
-    elif turn_count >= max_actions:
+    elif game.turn_count >= game.max_actions:
         status, accent = "Draw · move limit reached", GOLD
     else:
         status = f"Player {state.current_player} to move"
@@ -383,25 +568,27 @@ def draw_panel():
     pygame.draw.rect(screen, CARD_ALT, status_rect, border_radius=9)
     pygame.draw.circle(screen, accent, (600, 164), 5)
     draw_text(status, 614, 154, TEXT, small)
-    mode = small.render("AUTO" if auto_play else "PAUSED", True, P0_COLOR if auto_play else MUTED)
+    mode = small.render("AUTO" if game.auto_play else "PAUSED", True,
+                        P0_COLOR if game.auto_play else MUTED)
     screen.blit(mode, mode.get_rect(midright=(1059, 164)))
 
     draw_player_card(0, 582, 197, 238)
     draw_player_card(1, 836, 197, 238)
 
     draw_text("AGENTS", 582, 321, TEXT, section_font)
-    draw_text(f"Depth {search_depth} · click to switch", 855, 324, MUTED, tiny)
-    draw_button(buttons["P0"], f"P0  ·  {agent_names[selected_agents[0]]}")
-    draw_button(buttons["P1"], f"P1  ·  {agent_names[selected_agents[1]]}")
+    draw_text(f"Depth {game.search_depth} · click to switch", 855, 324, MUTED, tiny)
+    draw_button(buttons["P0"], f"P0  ·  {agents.name(0)}")
+    draw_button(buttons["P1"], f"P1  ·  {agents.name(1)}")
 
-    can_play = not game_finished()
+    can_play = not game.finished()
     draw_text("ACTIONS", 582, 417, TEXT, section_font)
     draw_button(buttons["NEXT"], "NEXT MOVE", disabled=not can_play)
-    draw_button(buttons["PLAY"], "PAUSE" if auto_play else "AUTO PLAY", active=auto_play, disabled=not can_play)
+    draw_button(buttons["PLAY"], "PAUSE" if game.auto_play else "AUTO PLAY",
+                active=game.auto_play, disabled=not can_play)
     draw_button(buttons["RESET"], "RESET")
     draw_text("LAST MOVE", 582, 515, MUTED, tiny)
-    draw_text(fit_text(last_action, small, 470), 582, 537, TEXT, small)
-    draw_text("Q/E switch · N next · P play · R reset", 582, 625, MUTED, tiny)
+    draw_text(fit_text(game.last_action, small, 470), 582, 537, TEXT, small)
+    draw_text("←/→ step · Q/E agents · N move · P play · R reset · L load", 582, 625, MUTED, tiny)
 
 
 def draw_game():
@@ -419,51 +606,51 @@ def draw_game():
     pygame.display.flip()
 
 
-def reset_game():
-    global state, auto_play, turn_count, last_action
-    state = create_default_state()
-    auto_play = False
-    turn_count = 0
-    last_action = "No moves yet"
-
-
-def ai_step():
-    global state, turn_count, last_action, bullet_animation_started
-    if game_finished():
+# ---------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------
+def load_agent_dialog():
+    import tkinter as tk
+    from tkinter import filedialog
+    root = tk.Tk()
+    root.withdraw()
+    path = filedialog.askopenfilename(filetypes=[("Python file", "*.py")])
+    root.destroy()
+    if not path:
         return
-    player = state.current_player
-    agent = agent_classes[selected_agents[player]](depth=search_depth)
-    action = agent.choose_action(state)
-    if action not in state.get_legal_actions():
-        return
-    state = state.apply_action(action)
-    bullet_animation_started = pygame.time.get_ticks()
-    last_action = f"Player {player} · {action.name.replace('_', ' ').title()}"
-    turn_count += 1
+    try:
+        agents.load_file(path)
+        game.last_action = f"Loaded agents from {Path(path).name}"
+    except Exception as exc:
+        game.last_action = f"Load failed: {exc}"
+
 
 
 def handle_click(position):
-    global auto_play, last_step_time
     if buttons["P0"].collidepoint(position):
-        selected_agents[0] = (selected_agents[0] + 1) % len(agent_classes)
-        auto_play = False
+        agents.cycle(0)
+        game.auto_play = False
     elif buttons["P1"].collidepoint(position):
-        selected_agents[1] = (selected_agents[1] + 1) % len(agent_classes)
-        auto_play = False
+        agents.cycle(1)
+        game.auto_play = False
     elif buttons["NEXT"].collidepoint(position):
-        auto_play = False
-        ai_step()
+        game.auto_play = False
+        game.step()
     elif buttons["PLAY"].collidepoint(position):
-        if not game_finished():
-            auto_play = not auto_play
-            last_step_time = pygame.time.get_ticks()
+        if not game.finished():
+            game.auto_play = not game.auto_play
+            game.last_step_time = pygame.time.get_ticks()
     elif buttons["RESET"].collidepoint(position):
-        reset_game()
+        game.reset()
 
 
 def handle_key(key):
-    if key == pygame.K_r:
-        reset_game()
+    if key == pygame.K_LEFT:
+        game.previous_step()
+    elif key == pygame.K_RIGHT:
+        game.next_step()
+    elif key == pygame.K_r:
+        game.reset()
     elif key == pygame.K_q:
         handle_click(buttons["P0"].center)
     elif key == pygame.K_e:
@@ -472,6 +659,8 @@ def handle_key(key):
         handle_click(buttons["NEXT"].center)
     elif key == pygame.K_p:
         handle_click(buttons["PLAY"].center)
+    elif key == pygame.K_l:
+        load_agent_dialog()
 
 
 running = True
@@ -484,13 +673,7 @@ while running:
         elif event.type == pygame.KEYDOWN:
             handle_key(event.key)
 
-    if auto_play:
-        if game_finished():
-            auto_play = False
-        elif pygame.time.get_ticks() - last_step_time >= step_delay:
-            ai_step()
-            last_step_time = pygame.time.get_ticks()
-
+    game.update()
     draw_game()
     clock.tick(60)
 
