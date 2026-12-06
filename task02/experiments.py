@@ -98,7 +98,7 @@ def play_match(agent0, agent1, max_cycles=60):
 
 
 def head_to_head(depth=3):
-    print(f"Đối kháng (depth={depth}, mỗi cặp đổi bên 2 lượt)")
+    print(f"Head-to-head (depth={depth}, each pair switches sides twice)")
     for i, a_cls in enumerate(CONFIGS):
         for b_cls in CONFIGS[i + 1:]:
             a_wins = b_wins = draws = 0
@@ -113,7 +113,7 @@ def head_to_head(depth=3):
                 else:
                     b_wins += 1
             print(f"{a_cls(depth).name:<22} vs {b_cls(depth).name:<22} "
-                  f"{a_wins}-{b_wins} (hòa {draws})")
+                  f"{a_wins}-{b_wins} ({draws} draws)")
 
 class RandomAgent(Agent):
     def __init__(self, seed=0):
@@ -125,7 +125,7 @@ class RandomAgent(Agent):
 
 
 def vs_random(depth=4, games=10):
-    print(f"Đấu với Random (depth={depth}, {games} ván mỗi bên)")
+    print(f"Versus Random (depth={depth}, {games} games per side)")
     for cls in CONFIGS:
         w = d = l = cycles = 0
         for g in range(games):
